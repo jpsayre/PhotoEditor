@@ -169,9 +169,9 @@ function sample(src, x, y) {
 const hex = c => '#' + c.map(v => Math.round(v).toString(16).padStart(2, '0')).join('');
 function pickColor(p) { const c = sample(comp, p.x, p.y); if (c) { brush.color = hex(c); syncOptions(); } }
 function pickNeutral(p) {
-  const l = needLayer(); if (!l) return; const c = sample(l.canvas, p.x - l.x, p.y - l.y); if (!c) return toast('Click a spot on this layer that should be gray or white');
+  const l = needLayer(); if (!l) return; const c = sample(inScope(l) ? l.canvas : adjusted(l), p.x - l.x, p.y - l.y); if (!c) return toast('Click a spot on this layer that should be gray or white');
   const [r, g, b] = c.map(v => Math.max(v, 1)), lim = v => Math.max(-1, Math.min(1, v));
-  act('Neutral point', () => { l.adj.temperature = lim(Math.log2(b / r)); l.adj.tint = lim(Math.log2(g / Math.sqrt(r * b)) / .6); });
+  act('Neutral point', () => { enterScope(l); l.adj.temperature = lim(Math.log2(b / r)); l.adj.tint = lim(Math.log2(g / Math.sqrt(r * b)) / .6); });
   setTool(prevTool);
 }
 

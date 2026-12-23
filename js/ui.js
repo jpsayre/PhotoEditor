@@ -97,10 +97,29 @@ const FILTERS = { 'B&W': { saturation: -1, contrast: .12 }, Sepia: { sepia: .85 
 const sliderUI = {}; let adjBefore = null, range = 0;
 const adjKey = k => (/^mix[HSL]$/.test(k) ? k + range : k); // the per-color sliders act on the chosen swatch
 const sliderName = (k, label) => (adjKey(k) === k ? label : `${COLOR_RANGES[range][0]} ${label.toLowerCase()}`);
+// Which part of the layer the sliders act on: the selection if there is one, otherwise the whole layer. The person can
+// switch, including back to the last area after deselecting. A layer holds one live set of slider changes; moving on to a different area makes the earlier ones
+// permanent and starts from zero, so they stay as they were.
+const scopeOn = { sel: null, id: null, area: false };
+const selId = () => (doc.sel ? doc.sel._id ??= nextId++ : null);
+function wantsArea(l) {
+  if (scopeOn.sel !== doc.sel || scopeOn.id !== l.id) Object.assign(scopeOn, { sel: doc.sel, id: l.id, area: !!doc.sel });
+  return scopeOn.area && !!(doc.sel || l.adjMask);
+}
+const inScope = l => isNeutral(l.adj) || (wantsArea(l) ? !!l.adjMask && (!doc.sel || l.adjSel === selId()) : !l.adjMask);
+/** The slider values that apply to the current area (zero if it hasn't been adjusted yet). */
+const shownAdj = l => (l && inScope(l) ? l.adj : ADJ_DEFAULT);
+function enterScope(l) {
+  const area = wantsArea(l);
+  if (!inScope(l)) { if (l.text) toast('This text is now part of the picture, so its wording can\'t be edited (undo to go back)'); bake(l); }
+  if (!isNeutral(l.adj)) return;
+  if (!area) l.adjMask = l.adjSel = null; else if (doc.sel && !(l.adjMask && l.adjSel === selId())) { l.adjMask = selForLayer(l); l.adjSel = selId(); }
+}
 function editAdj(patch) {
   const l = active(); if (!l) return;
-  commitText(); if (!adjBefore) adjBefore = snapshot();
-  if (doc.sel && isNeutral(l.adj) && !l.adjMask) l.adjMask = selForLayer(l);
+  commitText(); if (!inScope(l) && isNeutral({ ...ADJ_DEFAULT, ...patch })) return syncAdjust(); // already zero here
+  if (!adjBefore) adjBefore = snapshot();
+  enterScope(l);
   Object.assign(l.adj, patch); invalidate(); syncAdjust();
 }
 function commitAdj(label) {
@@ -113,7 +132,7 @@ function commitAdj(label) {
   for (const s of SLIDERS) {
     if (!s) { g = el('div', { className: 'grp' }); $('#sliders').append(g); continue; }
     if (s === 'neutral') { g.append(el('button', { textContent: 'Pick a neutral spot', title: 'Fixes a color cast: click something that should be white or gray', onclick: () => setTool('neutral') })); continue; }
-    if (s === 'filters') { for (const [n, f] of Object.entries(FILTERS)) g.append(el('button', { textContent: n, onclick: () => { const l = active(); if (!l) return; const { black, mid, white } = l.adj; editAdj({ ...ADJ_DEFAULT, black, mid, white, ...f }); commitAdj(`${n} filter`); } })); g.append(el('div', { id: 'presets' })); continue; }
+    if (s === 'filters') { for (const [n, f] of Object.entries(FILTERS)) g.append(el('button', { textContent: n, onclick: () => { const l = active(); if (!l) return; const { black, mid, white } = shownAdj(l); editAdj({ ...ADJ_DEFAULT, black, mid, white, ...f }); commitAdj(`${n} filter`); } })); g.append(el('div', { id: 'presets' })); continue; }
     if (s === 'ranges') {
       g.append(el('div', { className: 'ranges' }, el('span', { id: 'rangename' }), ...COLOR_RANGES.map(([n, , c], i) => el('button', { title: n, 'aria-label': n, 'data-range': i, style: `background:${c}`, onclick: () => { range = i; syncAdjust(); } })))); continue;
     }
@@ -131,7 +150,7 @@ function readPresets() {
 }
 function writePresets(list) { try { localStorage.setItem(PRESET_KEY, JSON.stringify(list)); showPresets(); return true; } catch { toast('Brave wouldn\'t let the editor save that preset. Check that site data isn\'t blocked.'); return false; } }
 async function savePreset() {
-  const l = active(); if (!l || isNeutral(l.adj)) return toast('Move some sliders first, then save them as a preset');
+  const l = active(); if (!l || isNeutral(shownAdj(l))) return toast('Move some sliders first, then save them as a preset');
   const adj = Object.fromEntries(Object.entries(l.adj).filter(([k, v]) => v !== ADJ_DEFAULT[k])), name = el('input', { type: 'text', maxLength: 30, placeholder: 'My look' });
   await dialog('Save preset', [field('Name', name), el('p', { textContent: 'Saves every slider on this layer. Using a name you already have replaces that preset.' })], 'Save', () => { const n = name.value.trim(); if (!n) { toast('Give the preset a name'); return false; } const list = readPresets(), i = list.findIndex(p => p.name === n); if (i < 0) list.push({ name: n, adj }); else list[i] = { name: n, adj }; return writePresets(list); });
 }
@@ -142,7 +161,7 @@ function showPresets() {
     el('button', { textContent: 'Save as preset…', onclick: savePreset }));
 }
 const levelBtns = [['black', 'Black point'], ['mid', 'Midtones'], ['white', 'White point']].map(([k, label]) => {
-  const b = el('button', { title: `${label}. Double-click to reset.`, 'aria-label': label }), a = () => active().adj;
+  const b = el('button', { title: `${label}. Double-click to reset.`, 'aria-label': label }), a = () => shownAdj(active());
   const set = x => { const { black, white } = a(); editAdj({ [k]: k === 'black' ? Math.max(0, Math.min(white - .02, x)) : k === 'white' ? Math.min(1, Math.max(black + .02, x)) : Math.max(.05, Math.min(.95, (x - black) / (white - black))) }); };
   b.onpointerdown = e => { if (active()) b.setPointerCapture(e.pointerId); };
   b.onpointermove = e => { if (b.hasPointerCapture(e.pointerId)) { const r = $('#levels').getBoundingClientRect(); set((e.clientX - r.left) / r.width); } };
@@ -152,31 +171,30 @@ const levelBtns = [['black', 'Black point'], ['mid', 'Midtones'], ['white', 'Whi
   $('#levels').append(b); return [k, b];
 });
 function syncAdjust() {
-  const l = active(), a = l?.adj || ADJ_DEFAULT; $('#adjname').textContent = l?.name || ''; $('#adjust').inert = !l;
+  const l = active(), a = shownAdj(l); $('#adjname').textContent = l?.name || ''; $('#adjust').inert = !l;
   for (const [k, [r, n, b]] of Object.entries(sliderUI)) { b.disabled = !a[adjKey(k)]; b.setAttribute('aria-label', `Reset ${sliderName(k, r.parentNode.firstChild.textContent).toLowerCase()}`); r.value = Math.round(a[adjKey(k)] * r.max); paintRange(r); r.setAttribute('aria-label', sliderName(k, r.parentNode.firstChild.textContent)); if (document.activeElement !== n || !n.matches(':focus')) n.value = r.value; else if (!adjBefore) n.value = r.value; }
   for (const [k, b] of levelBtns) b.style.left = (k === 'mid' ? a.black + a.mid * (a.white - a.black) : a[k]) * 100 + '%';
   $('#rangename').textContent = COLOR_RANGES[range][0];
   document.querySelectorAll('[data-range]').forEach((b, i) => { b.setAttribute('aria-pressed', i === range); b.classList.toggle('used', !!(a[`mixH${i}`] || a[`mixS${i}`] || a[`mixL${i}`])); });
   $('[data-do=resetlevels]').disabled = a.black === 0 && a.mid === .5 && a.white === 1;
   const sc = $('#scope'); sc.replaceChildren();
-  if (l && !isNeutral(a) && (doc.sel || l.adjMask)) sc.append(segment([[false, 'Whole layer'], [true, 'Selected area']], !!l.adjMask, v => {
-    if (v === !!l.adjMask) return; act('Adjustment area', () => { l.adjMask = v ? selForLayer(l) : null; });
-  }));
+  if (l && (doc.sel || l.adjMask)) sc.append(segment([[true, doc.sel ? 'Selected area' : 'Last selected area'], [false, 'Whole layer']], wantsArea(l), v => { scopeOn.area = v; syncAdjust(); }));
   queueHist();
 }
 let histTimer, histData = null; const queueHist = () => { histTimer ??= setTimeout(() => { histTimer = null; if (doc) drawHist(); }, 40); };
 let small = {};
 function drawHist() {
   const c = $('#hist'), g = cx(c), l = active(); g.globalCompositeOperation = 'source-over'; g.clearRect(0, 0, c.width, c.height); histData = null; if (!l) return;
-  if (small.src !== l.canvas || small.ver !== l.canvas._v) { const k = Math.min(1, 512 / Math.max(l.canvas.width, l.canvas.height)); small = { src: l.canvas, ver: l.canvas._v, c: redrawn(l.canvas, l.canvas.width * k, l.canvas.height * k, (q, s) => q.drawImage(s, 0, 0, Math.max(1, Math.round(s.width * k)), Math.max(1, Math.round(s.height * k)))) }; }
-  const a = { ...l.adj, black: 0, mid: .5, white: 1, sepia: 0, grain: 0, vignette: 0, fade: 0, blur: 0, sharpness: 0 };
+  const adj = shownAdj(l), src = inScope(l) ? l.canvas : adjusted(l);
+  if (small.src !== src || small.ver !== src._v) { const k = Math.min(1, 512 / Math.max(src.width, src.height)); small = { src, ver: src._v, c: redrawn(src, src.width * k, src.height * k, (q, s) => q.drawImage(s, 0, 0, Math.max(1, Math.round(s.width * k)), Math.max(1, Math.round(s.height * k)))) }; }
+  const a = { ...adj, black: 0, mid: .5, white: 1, sepia: 0, grain: 0, vignette: 0, fade: 0, blur: 0, sharpness: 0 };
   const s = isNeutral(a) ? small.c : Adjuster.get('hist').render(small.c, a), d = cx(s).getImageData(0, 0, s.width, s.height).data, h = [0, 1, 2].map(() => new Float64Array(256)); let n = 0;
   for (let i = 0; i < d.length; i += 4) if (d[i + 3] > 127) { h[0][d[i]]++; h[1][d[i + 1]]++; h[2][d[i + 2]]++; n++; }
   histData = { h, n }; if (!n) return;
   const inner = h.flatMap(q => [...q.slice(1, 255)]).sort((x, y) => y - x), top = Math.max(inner[6], n / 400), W = c.width / 256;
   g.globalCompositeOperation = 'lighter';
   ['#d8443c', '#4fae45', '#4a62e0'].forEach((col, i) => { g.fillStyle = col; h[i].forEach((v, x) => { const y = Math.min(1, v / top) * (c.height - 6); if (v) g.fillRect(x * W, c.height - Math.max(1, y), W, c.height); }); });
-  g.globalCompositeOperation = 'source-over'; g.fillStyle = 'rgba(0,0,0,.5)'; g.fillRect(0, 0, l.adj.black * c.width, c.height); g.fillRect(l.adj.white * c.width, 0, c.width, c.height);
+  g.globalCompositeOperation = 'source-over'; g.fillStyle = 'rgba(0,0,0,.5)'; g.fillRect(0, 0, adj.black * c.width, c.height); g.fillRect(adj.white * c.width, 0, c.width, c.height);
 }
 function autoLevels() {
   if (!active()) return; drawHist(); if (!histData?.n) return; const { h, n } = histData, lim = n * .002; let lo = 0, hi = 255;
@@ -342,7 +360,7 @@ const DO = {
   fill: () => fillSelected(brush.color), erase: deleteSelected, tolayer: layerFromSelection, cropsel: () => { const b = maskBounds(doc.sel); if (b) cropTo(b); },
   invert: () => modifySelection('Invert selection', inverted), grow: () => modifySelection('Grow selection', s => grown(s, edgePx())), shrink: () => modifySelection('Shrink selection', s => inverted(grown(inverted(s), edgePx()))), feather: () => modifySelection('Soften selection', s => feathered(s, edgePx())),
   deselect: () => { if (doc.sel) act('Deselect', () => { doc.sel = null; }); }, selectall: () => act('Select all', () => { doc.sel = shapeCanvas(g => g.fillRect(0, 0, doc.w, doc.h)); }),
-  resetadj: () => { const l = active(); if (l && !isNeutral(l.adj)) { editAdj({ ...ADJ_DEFAULT }); commitAdj('Reset adjustments'); } }, resetlevels: () => { if (active()) { editAdj({ black: 0, mid: .5, white: 1 }); commitAdj('Reset levels'); } }, auto: autoLevels,
+  resetadj: () => { const l = active(); if (l && !isNeutral(shownAdj(l))) { editAdj({ ...ADJ_DEFAULT }); commitAdj('Reset adjustments'); } }, resetlevels: () => { if (active()) { editAdj({ black: 0, mid: .5, white: 1 }); commitAdj('Reset levels'); } }, auto: autoLevels,
   addlayer: () => act('New layer', () => insertLayer(newLayer(uniqueName('Layer'), mk(doc.w, doc.h)))), addimage: () => chooseFiles(true), duplicate: duplicateLayer, background: () => addBackground('#ffffff'), mask: addMask, merge: mergeDown, dellayer: deleteLayer,
 };
 const NO_DOC = new Set(['open', 'blank']);
