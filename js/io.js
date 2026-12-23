@@ -15,7 +15,7 @@ async function decode(file) {
 const baseName = f => (f.name || 'pasted image').replace(/\.[^.]+$/, '');
 function startDoc(name, w, h, layers) {
   if (textEdit) { textEdit = null; textBox.hidden = true; } cloneFrom.clone = cloneFrom.heal = null; showOriginal = false;
-  fileName = name; doc = { name, w, h, dpi: null, up: 1, layers, activeId: layers.at(-1)?.id, sel: null };
+  fileName = name; projectFile = null; doc = { name, w, h, dpi: null, up: 1, layers, activeId: layers.at(-1)?.id, sel: null };
   history.past.length = history.future.length = 0; dirty = false; editMask = false; lastEnd = null; stroke = xform = drag = null;
   document.body.classList.add('has-doc'); document.title = `${name} – Photo Editor`;
   layoutView(); if (tool === 'crop') setTool('move'); fitView(); changed(); keepOriginal();
@@ -42,7 +42,13 @@ function addImageLayer(name, c) {
   const k = Math.min(1, doc.w / c.width, doc.h / c.height), n = k < 1 ? redrawn(c, c.width * k, c.height * k, g => g.drawImage(c, 0, 0, c.width * k, c.height * k)) : c;
   act('Add image layer', () => insertLayer(newLayer(uniqueName(name), n, Math.round((doc.w - n.width) / 2), Math.round((doc.h - n.height) / 2)))); setTool('move');
 }
-function chooseFiles(asLayers) { const i = $('#file'); i.onchange = () => { const f = [...i.files]; i.value = ''; openFiles(f, asLayers); }; i.accept = asLayers ? 'image/*' : 'image/*,.photoproject'; i.click(); }
+async function chooseFiles(asLayers) {
+  if (!asLayers && typeof showOpenFilePicker === 'function') {
+    let picked; try { picked = await showOpenFilePicker({ multiple: true, types: [{ description: 'Photos and projects', accept: { 'image/*': ['.jpg', '.jpeg', '.png', '.webp', '.gif', '.avif', '.bmp', '.heic', '.heif'], 'application/x-photoproject': ['.photoproject'] } }] }); } catch (e) { if (e.name === 'AbortError') return; throw e; }
+    return openFiles(await Promise.all(picked.map(async h => { const f = await h.getFile(); handles.set(f, h); return f; })));
+  }
+  const i = $('#file'); i.onchange = () => { const f = [...i.files]; i.value = ''; openFiles(f, asLayers); }; i.accept = asLayers ? 'image/*' : 'image/*,.photoproject'; i.click();
+}
 
 /* ---------- export ---------- */
 function flat(w, h, bg) {
@@ -62,14 +68,44 @@ async function withDpi(blob, dpi) {
 function download(blob, name) { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); }
 
 const readUrl = b => new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = () => no(r.error); r.readAsDataURL(b); });
-async function saveProject() {
-  if (!doc) return;
-  await guarded(async () => {
-    const enc = async c => (c ? readUrl(await toBlob(c, 'image/png')) : null), layers = [];
-    for (const l of doc.layers) layers.push({ name: l.name, x: l.x, y: l.y, visible: l.visible, opacity: l.opacity, blend: l.blend, adj: l.adj, text: l.text, backdrop: !!l.backdrop, canvas: await enc(l.canvas), mask: await enc(l.mask), adjMask: await enc(l.adjMask) });
-    download(new Blob([JSON.stringify({ app: 'PhotoEditor', version: 1, name: fileName, w: doc.w, h: doc.h, dpi: doc.dpi, up: doc.up, active: doc.layers.findIndex(l => l.id === doc.activeId), layers })], { type: 'application/json' }), `${fileName}.photoproject`);
-    dirty = false; toast('Project saved to your downloads. Open it later to keep editing the layers.');
-  });
+async function projectBlob() {
+  const enc = async c => (c ? readUrl(await toBlob(c, 'image/png')) : null), layers = [];
+  for (const l of doc.layers) layers.push({ name: l.name, x: l.x, y: l.y, visible: l.visible, opacity: l.opacity, blend: l.blend, adj: l.adj, text: l.text, backdrop: !!l.backdrop, canvas: await enc(l.canvas), mask: await enc(l.mask), adjMask: await enc(l.adjMask) });
+  return new Blob([JSON.stringify({ app: 'PhotoEditor', version: 1, name: fileName, w: doc.w, h: doc.h, dpi: doc.dpi, up: doc.up, active: doc.layers.findIndex(l => l.id === doc.activeId), layers })], { type: 'application/json' });
+}
+// A browser that allows it gives us a handle to the project's own file, so Save can write to it again.
+// Brave turns this off unless the person changes a setting; there, saving downloads a new file each time.
+let projectFile = null, saving = false; // { handle, time }: the open project's file, and when we last read or wrote it
+const handles = new WeakMap(), canOverwrite = () => typeof showSaveFilePicker === 'function';
+const PROJECT_TYPE = { description: 'Photo Editor project', accept: { 'application/x-photoproject': ['.photoproject'] } };
+/** Ask where to save. Returns null if the person cancels. */
+async function pickSave(name) { try { return await showSaveFilePicker({ suggestedName: `${name}.photoproject`, types: [PROJECT_TYPE] }); } catch (e) { if (e.name === 'AbortError') return null; throw e; } }
+async function saveProject(copy = false) {
+  if (!doc || saving) return; saving = true;
+  try { await guarded(() => (canOverwrite() ? saveToFile(copy) : saveAsDownload())); } finally { saving = false; }
+}
+async function saveAsDownload() {
+  const at = history.past.at(-1); download(await projectBlob(), `${fileName}.photoproject`); if (history.past.at(-1) === at) dirty = false;
+  toast('Project saved as a new file.' + (navigator.brave ? ' To save over the same file, turn on "File System Access API" at brave://flags, then relaunch Brave.' : ''), 7000);
+}
+async function saveToFile(copy) {
+  // Anything that asks the person comes first: browsers only allow it right after a click.
+  let handle = copy ? null : projectFile?.handle;
+  if (handle) {
+    if (await handle.queryPermission({ mode: 'readwrite' }) !== 'granted' && await handle.requestPermission({ mode: 'readwrite' }) !== 'granted') return toast('Not saved: the browser needs your permission to change that file. Save again to allow it, or use Save a copy.', 7000);
+    let now = null; try { now = (await handle.getFile()).lastModified; } catch (e) { if (e.name !== 'NotFoundError') throw e; }
+    if (now === null) { toast('The project file was moved or deleted. Choose where to save it.', 6000); handle = null; }
+    else if (now !== projectFile.time && !await ask('Save over newer changes?', `${handle.name} was changed somewhere else since you opened or saved it here. Saving will replace those changes.`, 'Save anyway')) return;
+  }
+  handle ||= await pickSave(copy ? `${fileName} copy` : fileName); if (!handle) return;
+  const same = copy && projectFile && await handle.isSameEntry(projectFile.handle); if (same) copy = false;
+  const old = fileName, at = history.past.at(-1); fileName = baseName(handle);
+  let blob; try { blob = await projectBlob(); } catch (e) { fileName = old; throw e; }
+  let out; try { out = await handle.createWritable(); await out.write(blob); await out.close(); } // the file is only replaced once close() succeeds
+  catch (e) { fileName = old; await out?.abort().catch(() => {}); console.error(e); throw new Error(`Couldn't save ${handle.name}. Your edits are still open here. Try again, or use Save a copy.`); }
+  if (copy) { fileName = old; return toast(`Copy saved as ${handle.name}. You're still working on ${projectFile?.handle.name || old}.`, 5000); }
+  projectFile = { handle, time: (await handle.getFile()).lastModified }; if (history.past.at(-1) === at) dirty = false;
+  document.title = `${fileName} – Photo Editor`; changed(); toast(`Saved ${handle.name}`);
 }
 async function loadProject(file) {
   let p; try { p = JSON.parse(await file.text()); if (p.app !== 'PhotoEditor') throw 0; } catch { throw new Error('That project file is damaged or was not made by this editor.'); }
@@ -83,7 +119,9 @@ async function loadProject(file) {
     const t = q.text; if (t && typeof t.str === 'string') l.text = { str: t.str.slice(0, 5000), font: FONTS.includes(t.font) ? t.font : FONTS[0], size: num(t.size, 2, 4000, 48), color: /^#[0-9a-f]{6}$/i.test(t.color) ? t.color : '#000000', bold: !!t.bold, italic: !!t.italic, align: ['left', 'center', 'right'].includes(t.align) ? t.align : 'left', auto: !!t.auto };
     layers.push(l);
   }
-  startDoc(String(p.name), num(p.w, 1, MAX_SIDE, 1), num(p.h, 1, MAX_SIDE, 1), layers); doc.dpi = p.dpi || null; doc.up = num(p.up, 1, 100, 1); doc.activeId = layers[p.active]?.id ?? doc.activeId; changed(); keepOriginal();
+  startDoc(String(p.name), num(p.w, 1, MAX_SIDE, 1), num(p.h, 1, MAX_SIDE, 1), layers); doc.dpi = p.dpi || null; doc.up = num(p.up, 1, 100, 1); doc.activeId = layers[p.active]?.id ?? doc.activeId;
+  const handle = handles.get(file); if (handle) projectFile = { handle, time: file.lastModified };
+  changed(); keepOriginal();
 }
 const dataBlob = async u => { const s = atob(u.slice(u.indexOf(',') + 1)), b = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) b[i] = s.charCodeAt(i); return new Blob([b], { type: 'image/png' }); };
 
@@ -96,5 +134,8 @@ async function copyPixels(cut) {
 addEventListener('paste', e => { if (e.target.matches?.('input,textarea')) return; const f = [...e.clipboardData.files].filter(q => q.type.startsWith('image/')); if (f.length) { e.preventDefault(); openFiles(f, true); } });
 addEventListener('dragover', e => { e.preventDefault(); if ([...e.dataTransfer.types].includes('Files')) document.body.classList.add('dropping'); });
 addEventListener('dragleave', e => { if (!e.relatedTarget) document.body.classList.remove('dropping'); });
-addEventListener('drop', e => { e.preventDefault(); document.body.classList.remove('dropping'); if (e.dataTransfer.files.length) openFiles(e.dataTransfer.files, true); });
+addEventListener('drop', e => { e.preventDefault(); document.body.classList.remove('dropping'); 
+  const files = [...e.dataTransfer.files]; if (!files.length) return; const at = files.findIndex(f => /\.photoproject$/i.test(f.name)), item = [...e.dataTransfer.items].filter(q => q.kind === 'file')[at];
+  if (!item?.getAsFileSystemHandle) return openFiles(files, true);
+  item.getAsFileSystemHandle().then(h => { if (h?.kind === 'file') handles.set(files[at], h); }).catch(() => {}).then(() => openFiles(files, true)); });
 addEventListener('beforeunload', e => { if (doc && dirty) e.preventDefault(); });

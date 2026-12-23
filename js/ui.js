@@ -335,7 +335,7 @@ function exportDialog() {
 /* ---------- commands and shortcuts ---------- */
 const edgePx = () => Math.max(1, Math.min(200, +$('#edge').value || 2));
 const DO = {
-  open: () => chooseFiles(false), new: newDialog, project: saveProject, undo, redo, resize: resizeDialog, export: exportDialog,
+  open: () => chooseFiles(false), new: newDialog, project: () => saveProject(), projectcopy: () => saveProject(true), undo, redo, resize: resizeDialog, export: exportDialog,
   rotl: () => rotate90(false), rotr: () => rotate90(true), fliph: () => flip(true), flipv: () => flip(false),
   zoomin: () => zoomTo(view.zoom * 1.25), zoomout: () => zoomTo(view.zoom / 1.25), zoom100: () => zoomTo(1), fit: fitView,
   fill: () => fillSelected(brush.color), erase: deleteSelected, tolayer: layerFromSelection, cropsel: () => { const b = maskBounds(doc.sel); if (b) cropTo(b); },
@@ -379,3 +379,4 @@ syncTools(); syncOptions(); syncAdjust(); showPresets();
   const d = new Uint32Array(g.getImageData(0, 0, 256, 256).data.buffer);
   if (d.some(v => v !== d[0])) { const w = $('#warn'); w.hidden = false; w.append('Brave Shields is slightly altering image pixels on this page, which would affect exports. Open index.html directly from Finder, or turn Shields off here and reload. ', el('button', { textContent: 'Dismiss', onclick: () => { w.hidden = true; } })); }
 }
+$('[data-do=projectcopy]').hidden = !canOverwrite();
