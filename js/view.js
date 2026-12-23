@@ -1,0 +1,126 @@
+// Drawing the canvas area on screen: zoom, pan, checkerboard, selection outline, handles.
+
+const $ = s => document.querySelector(s);
+const view = { zoom: 1, x: 0, y: 0, w: 0, h: 0, dpr: 1 };
+const stage = $('#stage'), viewC = $('#view'), overC = $('#over');
+let need = { comp: null, view: false, over: false }, frameQueued = false, pointer = null, antPhase = 0, edge = null;
+
+function queue() { if (!frameQueued) { frameQueued = true; requestAnimationFrame(frame); } }
+function invalidate(r) { // r: document rectangle that changed, or nothing for everything
+  if (!doc) return;
+  if (!r) need.comp = 'all';
+  else if (need.comp !== 'all') need.comp = need.comp ? unionRect(need.comp, r) : r;
+  need.view = need.over = true; queue();
+}
+const refreshView = () => { need.view = need.over = true; queue(); };
+const refreshOver = () => { need.over = true; queue(); };
+const unionRect = (a, b) => { const x = Math.min(a.x, b.x), y = Math.min(a.y, b.y); return { x, y, w: Math.max(a.x + a.w, b.x + b.w) - x, h: Math.max(a.y + a.h, b.y + b.h) - y }; };
+function clipRect(r) { const x = Math.max(0, Math.floor(r.x)), y = Math.max(0, Math.floor(r.y)); return { x, y, w: Math.min(doc.w, Math.ceil(r.x + r.w)) - x, h: Math.min(doc.h, Math.ceil(r.y + r.h)) - y }; }
+
+const checker = (() => { const c = mk(16, 16), g = cx(c); g.fillStyle = '#fff'; g.fillRect(0, 0, 16, 16); g.fillStyle = '#cfcfcf'; g.fillRect(0, 0, 8, 8); g.fillRect(8, 8, 8, 8); return c; })();
+const antTile = (() => { const c = mk(8, 8), d = new ImageData(8, 8); for (let y = 0; y < 8; y++) for (let x = 0; x < 8; x++) { const v = (x + y) % 8 < 4 ? 0 : 255, i = (y * 8 + x) * 4; d.data[i] = d.data[i + 1] = d.data[i + 2] = v; d.data[i + 3] = 255; } cx(c).putImageData(d, 0, 0); return c; })();
+
+function frame() {
+  frameQueued = false; if (!doc) return;
+  sizeBuffers();
+  if (need.comp) { const r = need.comp === 'all' ? { x: 0, y: 0, w: doc.w, h: doc.h } : clipRect(need.comp); if (r.w > 0 && r.h > 0) compose(r); }
+  if (need.view) { drawView(); placeText(); }
+  if (need.over) drawOver();
+  need = { comp: null, view: false, over: false };
+}
+function drawView() {
+  const g = cx(viewC), k = view.dpr; g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, viewC.width, viewC.height);
+  const x = Math.round(view.x * k), y = Math.round(view.y * k), w = Math.round(doc.w * view.zoom * k), h = Math.round(doc.h * view.zoom * k);
+  if (showOriginal && original) {
+    const same = Math.abs(original.w - doc.w) < 1 && Math.abs(original.h - doc.h) < 1, z = same ? view.zoom : Math.min((view.w - 64) / original.w, (view.h - 64) / original.h, 1), ow = original.w * z * k, oh = original.h * z * k;
+    const ax = same ? x : (viewC.width - ow) / 2, ay = same ? y : (viewC.height - oh) / 2; g.save(); g.beginPath(); g.rect(ax, ay, ow, oh); g.clip(); g.fillStyle = g.createPattern(checker, 'repeat'); g.fillRect(ax, ay, ow, oh); g.imageSmoothingEnabled = z < 2; g.imageSmoothingQuality = 'medium'; g.drawImage(original.c, ax, ay, ow, oh); g.restore(); return;
+  }
+  g.save(); if (tool === 'crop' && crop?.angle) { g.translate(x + w / 2, y + h / 2); g.rotate(crop.angle * Math.PI / 180); g.translate(-x - w / 2, -y - h / 2); }
+  g.beginPath(); g.rect(x, y, w, h); g.clip();
+  g.translate(x, y); g.fillStyle = g.createPattern(checker, 'repeat'); g.fillRect(0, 0, w, h); g.translate(-x, -y);
+  g.imageSmoothingEnabled = view.zoom < 2; g.imageSmoothingQuality = 'medium'; g.drawImage(comp, x, y, w, h);
+  g.restore();
+}
+function selectionEdge() {
+  const key = [view.zoom, view.x, view.y, viewC.width, viewC.height].join();
+  if (edge && edge.key === key && edge.sel === doc.sel) return edge.c;
+  const k = view.dpr, W = viewC.width, H = viewC.height;
+  const s = mk(W, H), g = cx(s); g.imageSmoothingEnabled = view.zoom < 2; g.drawImage(doc.sel, view.x * k, view.y * k, doc.w * view.zoom * k, doc.h * view.zoom * k);
+  const inner = copyOf(s), i = cx(inner); i.globalCompositeOperation = 'destination-in';
+  for (const [dx, dy] of [[k, 0], [-k, 0], [0, k], [0, -k]]) i.drawImage(s, dx, dy);
+  g.globalCompositeOperation = 'destination-out'; g.drawImage(inner, 0, 0);
+  edge = { key, sel: doc.sel, c: s }; return s;
+}
+function handleBox() {
+  if (tool === 'crop' && crop) return { box: crop, handles: crop.ratio ? ['nw', 'ne', 'sw', 'se'] : ['nw', 'ne', 'sw', 'se', 'n', 's', 'e', 'w'] };
+  if (tool === 'shape') { const b = drag?.adjust ? dragBox() : !drag && liveShape()?.box; return b ? { box: b, handles: isEven(drag?.adjust ? drag.type : liveShape().type) ? ['nw', 'ne', 'sw', 'se'] : ['nw', 'ne', 'sw', 'se', 'n', 's', 'e', 'w'] } : null; }
+  const l = active();
+  if (tool === 'move' && l?.visible) return { box: xform || { x: l.x, y: l.y, w: l.canvas.width, h: l.canvas.height }, handles: ['nw', 'ne', 'sw', 'se'] };
+  return null;
+}
+const handlePos = (b, h) => ({ x: h.includes('w') ? b.x : h.includes('e') ? b.x + b.w : b.x + b.w / 2, y: h.includes('n') ? b.y : h.includes('s') ? b.y + b.h : b.y + b.h / 2 });
+function drawOver() {
+  const g = cx(overC), k = view.dpr; g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, overC.width, overC.height); if (showOriginal) return;
+  if (stroke && isOverlay(stroke)) { g.globalAlpha = .4; g.drawImage(strokeRaw, view.x * k, view.y * k, doc.w * view.zoom * k, doc.h * view.zoom * k); g.globalAlpha = 1; }
+  if (doc.sel && !drag?.adjust && !(tool === 'crop' && crop?.angle)) {
+    g.drawImage(selectionEdge(), 0, 0); g.globalCompositeOperation = 'source-in';
+    const p = g.createPattern(antTile, 'repeat'); p.setTransform(new DOMMatrix([k, 0, 0, k, antPhase * k, 0])); g.fillStyle = p; g.fillRect(0, 0, overC.width, overC.height); g.globalCompositeOperation = 'source-over';
+  }
+  g.setTransform(k, 0, 0, k, 0, 0);
+  const sx = x => view.x + x * view.zoom, sy = y => view.y + y * view.zoom;
+  if (drag?.shape) {
+    const path = new Path2D(), { a, b, pts } = drag;
+    if (drag.shape === 'rect') path.rect(sx(Math.min(a.x, b.x)), sy(Math.min(a.y, b.y)), Math.abs(b.x - a.x) * view.zoom, Math.abs(b.y - a.y) * view.zoom);
+    else if (drag.shape === 'ellipse') path.ellipse(sx((a.x + b.x) / 2), sy((a.y + b.y) / 2), Math.abs(b.x - a.x) / 2 * view.zoom, Math.abs(b.y - a.y) / 2 * view.zoom, 0, 0, 7);
+    else pts.forEach((p, i) => path[i ? 'lineTo' : 'moveTo'](sx(p.x), sy(p.y)));
+    g.lineWidth = 1; g.strokeStyle = '#000'; g.stroke(path); g.setLineDash([4, 4]); g.strokeStyle = '#fff'; g.stroke(path); g.setLineDash([]);
+  }
+  const hb = handleBox();
+  if (hb) {
+    const b = hb.box, x = sx(b.x), y = sy(b.y), w = b.w * view.zoom, h = b.h * view.zoom;
+    if (tool === 'crop') {
+      g.fillStyle = 'rgba(0,0,0,.55)'; g.beginPath(); g.rect(0, 0, view.w, view.h); g.rect(x, y, w, h); g.fill('evenodd');
+      g.strokeStyle = 'rgba(255,255,255,.45)'; g.lineWidth = 1; g.beginPath();
+      for (const t of [1 / 3, 2 / 3]) { g.moveTo(x + w * t, y); g.lineTo(x + w * t, y + h); g.moveTo(x, y + h * t); g.lineTo(x + w, y + h * t); } g.stroke();
+    }
+    if (tool !== 'shape') { g.strokeStyle = 'rgba(0,0,0,.6)'; g.lineWidth = 3; g.strokeRect(x, y, w, h); g.strokeStyle = '#fff'; g.lineWidth = 1; g.strokeRect(x, y, w, h); }
+    for (const n of hb.handles) { const p = handlePos(b, n); g.fillStyle = '#fff'; g.strokeStyle = '#222'; g.beginPath(); g.rect(sx(p.x) - 5, sy(p.y) - 5, 10, 10); g.fill(); g.stroke(); }
+  }
+  if (pointer && pickingSource() && !panning()) { // just a crosshair while choosing the source
+    const { x, y } = pointer;
+    for (const [c, w] of [['rgba(0,0,0,.8)', 3.5], ['#fff', 1.5]]) {
+      g.strokeStyle = c; g.lineWidth = w; g.beginPath(); g.arc(x, y, 9, 0, 7);
+      for (const [a, b] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { g.moveTo(x + a * 4, y + b * 4); g.lineTo(x + a * 16, y + b * 16); } g.stroke();
+    }
+  } else if (pointer && isBrush(tool) && !panning()) {
+    const r = Math.max(1, brushSize() / 2 * view.zoom); g.beginPath(); g.arc(pointer.x, pointer.y, r, 0, 7);
+    g.strokeStyle = 'rgba(0,0,0,.7)'; g.lineWidth = 2.5; g.stroke(); g.strokeStyle = '#fff'; g.lineWidth = 1; g.stroke();
+    const s = cloneFrom[tool];
+    if (s) { // where it's copying from
+      const d = toDoc(pointer), x = sx(s.dx === null ? s.x : d.x + s.dx), y = sy(s.dx === null ? s.y : d.y + s.dy);
+      for (const [c, w] of [['rgba(0,0,0,.8)', 3], ['#fff', 1]]) { g.strokeStyle = c; g.lineWidth = w; g.beginPath(); g.moveTo(x - 8, y); g.lineTo(x + 8, y); g.moveTo(x, y - 8); g.lineTo(x, y + 8); g.stroke(); }
+    }
+  }
+}
+// Hold to compare with the picture as it was opened.
+let showOriginal = false, original = null;
+function compare(on) { if (!doc || on === showOriginal || (on && (stroke || drag))) return; showOriginal = on; document.body.classList.toggle('comparing', on); refreshView(); }
+setInterval(() => { if (doc?.sel && !document.hidden) { antPhase = (antPhase + 1) % 8; refreshOver(); } }, 120);
+
+function layoutView() {
+  const r = stage.getBoundingClientRect(), old = { w: view.w, h: view.h };
+  view.w = r.width; view.h = r.height; view.dpr = devicePixelRatio || 1;
+  for (const c of [viewC, overC]) { c.width = Math.round(r.width * view.dpr); c.height = Math.round(r.height * view.dpr); }
+  if (doc) { view.x += (view.w - old.w) / 2; view.y += (view.h - old.h) / 2; refreshView(); }
+}
+function zoomTo(z, ax = view.w / 2, ay = view.h / 2) {
+  if (!doc) return; z = Math.min(32, Math.max(0.02, z));
+  view.x = ax - (ax - view.x) * z / view.zoom; view.y = ay - (ay - view.y) * z / view.zoom; view.zoom = z;
+  $('#zoom').textContent = Math.round(z * 100) + '%'; refreshView();
+}
+function fitView() {
+  if (!doc) return; const m = 32; view.zoom = Math.min(1, (view.w - 2 * m) / doc.w, (view.h - 2 * m) / doc.h);
+  view.x = (view.w - doc.w * view.zoom) / 2; view.y = (view.h - doc.h * view.zoom) / 2;
+  $('#zoom').textContent = Math.round(view.zoom * 100) + '%'; refreshView();
+}
+const toDoc = p => ({ x: (p.x - view.x) / view.zoom, y: (p.y - view.y) / view.zoom });

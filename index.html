@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Photo Editor</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%23f2b84b'/><path d='M6 24l7-10 5 6 3-4 5 8z' fill='%23222'/></svg>">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <button data-do="open">Open…</button>
+  <button data-do="new">New…</button>
+  <button data-do="project" class="needs">Save project</button>
+  <i class="sep"></i>
+  <button data-do="undo" class="icon needs" data-icon="undo" aria-label="Undo" title="Undo (⌘Z)"></button>
+  <button data-do="redo" class="icon needs" data-icon="redo" aria-label="Redo" title="Redo (⇧⌘Z)"></button>
+  <i class="sep"></i>
+  <button data-do="resize" class="needs" title="Print size, exact pixels and upscaling">Image size…</button>
+  <button data-do="rotl" class="icon needs" data-icon="rotl" aria-label="Rotate left" title="Rotate left"></button>
+  <button data-do="rotr" class="icon needs" data-icon="rotr" aria-label="Rotate right" title="Rotate right"></button>
+  <button data-do="fliph" class="icon needs" data-icon="fliph" aria-label="Flip horizontally" title="Flip horizontally"></button>
+  <button data-do="flipv" class="icon needs" data-icon="flipv" aria-label="Flip vertically" title="Flip vertically"></button>
+  <span id="info"></span>
+  <button data-do="export" class="primary needs" title="Export (⌘S)">Export…</button>
+</header>
+<div id="options" role="toolbar" aria-label="Tool options"></div>
+<nav id="tools" role="toolbar" aria-label="Tools" aria-orientation="vertical"></nav>
+<main id="stage">
+  <canvas id="view"></canvas><canvas id="over"></canvas>
+  <div id="start">
+    <h1>Drop a photo here</h1>
+    <p>or paste one with ⌘V. JPG, PNG, WebP, GIF and AVIF all work.</p>
+    <div><button data-do="open" class="primary">Choose a photo…</button><button data-do="new">Blank canvas…</button></div>
+    <p class="dim">Photos stay on this computer. Nothing is uploaded.</p>
+  </div>
+  <div id="selbar" role="toolbar" aria-label="Selection">
+    <button data-do="fill">Fill with color</button><button data-do="erase" title="Delete">Erase</button><button data-do="tolayer" title="⌘J">Copy to layer</button><button data-do="cropsel">Crop to it</button>
+    <i class="sep"></i><button data-do="invert">Invert</button><label>Edge <input id="edge" type="number" min="1" max="200" value="2"> px</label><button data-do="grow">Grow</button><button data-do="shrink">Shrink</button><button data-do="feather">Soften</button>
+    <i class="sep"></i><button data-do="deselect" title="Esc">Deselect</button>
+  </div>
+  <div id="zoombar"><button data-do="zoomout" class="icon" aria-label="Zoom out">−</button><button data-do="zoom100" id="zoom" title="Actual size">100%</button><button data-do="zoomin" class="icon" aria-label="Zoom in">+</button><button data-do="fit" title="⌘0">Fit</button><i class="sep"></i><button id="before" title="Hold to see the original (or hold the \ key)">Before</button></div>
+  <div id="badge">Original</div>
+  <div id="drop">Drop to add</div>
+</main>
+<aside>
+  <section id="adjust">
+    <h2>Adjust <span id="adjname"></span><button data-do="resetadj" class="link">Reset all</button></h2>
+    <div id="scope"></div>
+    <div id="histwrap"><canvas id="hist" width="512" height="180"></canvas><div id="levels"></div></div>
+    <div class="row lv"><button data-do="auto">Auto levels</button><button data-do="resetlevels" class="icon reset" data-icon="rotl" aria-label="Reset levels" title="Reset levels"></button></div>
+    <div id="sliders"></div>
+  </section>
+  <section id="layers">
+    <h2>Layers</h2>
+    <div class="row"><select id="blend" aria-label="Blend mode"></select><label>Opacity <input id="opacity" type="range" min="0" max="100"><output id="opval"></output></label></div>
+    <ul id="list"></ul>
+    <div class="row foot">
+      <button data-do="addlayer" class="icon" data-icon="plus" aria-label="New empty layer" title="New empty layer"></button>
+      <button data-do="addimage" class="icon" data-icon="image" aria-label="Add image as layer" title="Add image as layer"></button>
+      <button data-do="duplicate" class="icon" data-icon="copy" aria-label="Duplicate layer" title="Duplicate layer"></button>
+      <button data-do="mask" class="icon" data-icon="mask" aria-label="Add or remove mask" title="Add mask (from the selection, if there is one) or remove it"></button>
+      <button data-do="merge" class="icon" data-icon="merge" aria-label="Merge down" title="Merge into the layer below"></button>
+      <button data-do="dellayer" class="icon" data-icon="trash" aria-label="Delete layer" title="Delete layer"></button>
+    </div>
+  </section>
+</aside>
+<div id="toast" role="status"></div>
+<div id="warn" hidden></div>
+<input type="file" id="file" multiple hidden>
+<dialog id="dlg"></dialog>
+<script src="js/adjust.js"></script>
+<script src="js/doc.js"></script>
+<script src="js/view.js"></script>
+<script src="js/tools.js"></script>
+<script src="js/upscale.js"></script>
+<script src="js/retouch.js"></script>
+<script src="js/text.js"></script>
+<script src="js/io.js"></script>
+<script src="js/ui.js"></script>
+</body>
+</html>
