@@ -68,7 +68,7 @@ function syncOptions(light) {
     const t = active()?.text || textStyle, size = t.size || Math.max(12, Math.round(Math.min(doc?.w || 600, doc?.h || 600) / 12));
     const f = el('select', { 'aria-label': 'Font', onchange: () => { setText({ font: f.value }); if (!textBox.hidden) textBox.focus(); else f.blur(); } }, ...FONTS.map(n => el('option', { value: n, textContent: n, style: `font-family:"${n}"` }))); f.value = t.font;
     const flag = (k, label, css) => el('button', { textContent: label[0], title: label, 'aria-label': label, 'aria-pressed': t[k], style: css, onclick: () => { setText({ [k]: !(active()?.text || textStyle)[k] }); syncOptions(); } });
-    add(f, rangeOpt('Size', 6, 1000, Math.round(size), ' px', v => setText({ size: v }), 2.5), el('label', {}, 'Color', el('input', { type: 'color', value: t.color, 'aria-label': 'Text color', oninput: e => setText({ color: e.target.value }) })), el('span', { className: 'seg' }, flag('bold', 'Bold', 'font-weight:700'), flag('italic', 'Italic', 'font-style:italic')),
+    add(f, rangeOpt('Size', 6, 1000, Math.round(size), ' px', v => setText({ size: v }), 2.5), el('label', {}, 'Color', colorButton(t.color, 'Text color', (v, done) => { setText({ color: v }); if (done && textEdit && textBox.hidden) commitText(); })), el('span', { className: 'seg' }, flag('bold', 'Bold', 'font-weight:700'), flag('italic', 'Italic', 'font-style:italic')),
       segment([['left', 'Left'], ['center', 'Center'], ['right', 'Right']], t.align, v => setText({ align: v })), hint('Click the photo to type, or click text to edit it. Esc when done.'));
   }
   else if (tool === 'neutral') add(hint('Click something that should be white or gray'));
@@ -85,8 +85,8 @@ function syncOptions(light) {
   }
 }
 function colorOpts() {
-  const set = v => { brush.color = v; syncOptions(); };
-  return [el('label', {}, 'Color', el('input', { type: 'color', value: brush.color, 'aria-label': 'Marker color', oninput: e => { brush.color = e.target.value; } })),
+  const set = v => { brush.color = v; rememberColor(v); syncOptions(); };
+  return [el('label', {}, 'Color', colorButton(brush.color, 'Choose a color', v => { brush.color = v; })),
     ...[['#ffffff', 'White'], ['#000000', 'Black']].map(([v, n]) => el('button', { className: 'swatch', title: n, 'aria-label': n, style: `background:${v}`, onclick: () => set(v) }))];
 }
 
@@ -324,12 +324,12 @@ function exportDialog() {
   const name = el('input', { type: 'text', value: `${fileName}-edited` }), type = el('select', {}, ...[['image/jpeg', 'JPG'], ['image/png', 'PNG'], ['image/webp', 'WebP']].map(([v, t]) => el('option', { value: v, textContent: t })));
   const probe = flat(Math.max(1, Math.min(256, doc.w)), Math.max(1, Math.min(256, doc.h))), px = cx(probe).getImageData(0, 0, probe.width, probe.height).data; let clear = false; for (let i = 3; i < px.length; i += 4) if (px[i] < 250) { clear = true; break; }
   type.value = clear ? 'image/png' : exp.type;
-  const q = el('input', { type: 'range', min: 10, max: 100, value: exp.q }), qo = el('output'), w = num(doc.w, 'Width'), hOut = el('span'), bg = el('input', { type: 'color', value: exp.bg }), info = el('p'), fq = field('Quality', q, qo), fb = field('Background', bg, 'replaces transparent areas');
+  const q = el('input', { type: 'range', min: 10, max: 100, value: exp.q }), qo = el('output'), w = num(doc.w, 'Width'), hOut = el('span'), bg = colorButton(exp.bg, 'Background color', () => upd()), info = el('p'), fq = field('Quality', q, qo), fb = field('Background', bg, 'replaces transparent areas');
   let t, blob, run = 0; const height = () => Math.max(1, Math.round(doc.h * w.value / doc.w));
-  const make = async () => { const W = Math.round(+w.value), k = type.value; if (!validSize(W, height())) return null; return withDpi(await toBlob(flat(W, height(), k === 'image/jpeg' ? bg.value : null), k, q.value / 100), doc.dpi && doc.dpi * W / doc.w); };
+  const make = async () => { const W = Math.round(+w.value), k = type.value; if (!validSize(W, height())) return null; return withDpi(await toBlob(flat(W, height(), k === 'image/jpeg' ? bg.color : null), k, q.value / 100), doc.dpi && doc.dpi * W / doc.w); };
   const upd = () => { fq.hidden = type.value === 'image/png'; fb.hidden = type.value !== 'image/jpeg' || !clear; qo.textContent = q.value + '%'; paintRange(q); hOut.textContent = `× ${height()} px`; info.textContent = 'Working out the file size…'; blob = null; clearTimeout(t); const id = ++run; t = setTimeout(async () => { try { const b = await make(); if (id !== run) return; blob = b; info.textContent = b ? `${b.size > 1e6 ? (b.size / 1e6).toFixed(1) + ' MB' : Math.ceil(b.size / 1e3) + ' KB'}, saved to your browser's download folder.` + (type.value !== 'image/jpeg' && clear ? ' Transparency is kept.' : '') : ''; } catch (e) { info.textContent = e.message; } }, 200); };
-  for (const n of [type, q, w, bg]) n.oninput = upd; upd();
-  dialog('Export', [field('Name', name), field('Format', type), fq, fb, field('Width', w, hOut), info], 'Download', async () => { try { clearTimeout(t); const b = blob || await make(); run++; if (!b) return false; Object.assign(exp, { type: clear ? exp.type : type.value, q: +q.value, bg: bg.value }); download(b, `${name.value.trim().replace(/[/\\:]/g, '-') || 'photo'}.${{ 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp' }[type.value]}`); dirty = false; toast('Exported'); } catch (e) { toast(e.message); return false; } });
+  for (const n of [type, q, w]) n.oninput = upd; upd();
+  dialog('Export', [field('Name', name), field('Format', type), fq, fb, field('Width', w, hOut), info], 'Download', async () => { try { clearTimeout(t); const b = blob || await make(); run++; if (!b) return false; Object.assign(exp, { type: clear ? exp.type : type.value, q: +q.value, bg: bg.color }); download(b, `${name.value.trim().replace(/[/\\:]/g, '-') || 'photo'}.${{ 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp' }[type.value]}`); dirty = false; toast('Exported'); } catch (e) { toast(e.message); return false; } });
 }
 
 /* ---------- commands and shortcuts ---------- */
@@ -348,6 +348,7 @@ const NO_DOC = new Set(['open', 'new']);
 function run(name) { if (stroke || drag || (!doc && !NO_DOC.has(name))) return; commitText(); if (adjBefore) commitAdj('Adjustment'); try { DO[name](); } catch (e) { console.error(e); toast(e.message, 7000); } }
 document.addEventListener('click', e => { const b = e.target.closest('[data-do]'); if (b) { run(b.dataset.do); if (e.detail) b.blur(); } });
 addEventListener('keydown', e => {
+  if (e.key === 'Escape' && colorsOpen()) return;
   if (e.key === 'Alt') { if (doc && isBrush(tool)) e.preventDefault(); return setAlt(true); }
   if ($('#dlg').open || e.target.matches?.('input[type=text],input[type=number],select,textarea')) return;
   const k = e.key.toLowerCase(), cmd = e.metaKey || e.ctrlKey; let hit = null;
