@@ -196,6 +196,7 @@ overC.addEventListener('pointerdown', e => {
   }
   if (tool === 'lasso') { drag = { shape: tool, a: d, b: d, pts: [d], mode: modeFor(e), p }; return; }
   if (tool === 'wand') { const x = Math.floor(d.x), y = Math.floor(d.y); if (x >= 0 && y >= 0 && x < doc.w && y < doc.h && (opts.allLayers || needLayer())) combineSelection(wand(x, y, opts.tolerance, opts.contiguous, opts.allLayers), modeFor(e)); return; }
+  if (tool === 'fill') return e.altKey ? pickColor(d) : bucketFill(d.x, d.y, brush.color, opts.tolerance, opts.contiguous);
   if (tool === 'eyedropper') { drag = { pick: true }; return pickColor(d); }
   if (tool === 'neutral') return pickNeutral(d);
   if (tool === 'move') { const l = needLayer(); if (!l) return; const h = hitHandle(p); const o = { x: l.x, y: l.y, w: l.canvas.width, h: l.canvas.height }; drag = { move: true, h: h && h !== 'in' ? h : null, a: d, o, l }; return; }

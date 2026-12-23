@@ -66,7 +66,7 @@ async function saveProject() {
   if (!doc) return;
   await guarded(async () => {
     const enc = async c => (c ? readUrl(await toBlob(c, 'image/png')) : null), layers = [];
-    for (const l of doc.layers) layers.push({ name: l.name, x: l.x, y: l.y, visible: l.visible, opacity: l.opacity, blend: l.blend, adj: l.adj, text: l.text, canvas: await enc(l.canvas), mask: await enc(l.mask), adjMask: await enc(l.adjMask) });
+    for (const l of doc.layers) layers.push({ name: l.name, x: l.x, y: l.y, visible: l.visible, opacity: l.opacity, blend: l.blend, adj: l.adj, text: l.text, backdrop: !!l.backdrop, canvas: await enc(l.canvas), mask: await enc(l.mask), adjMask: await enc(l.adjMask) });
     download(new Blob([JSON.stringify({ app: 'PhotoEditor', version: 1, name: fileName, w: doc.w, h: doc.h, dpi: doc.dpi, up: doc.up, active: doc.layers.findIndex(l => l.id === doc.activeId), layers })], { type: 'application/json' }), `${fileName}.photoproject`);
     dirty = false; toast('Project saved to your downloads. Open it later to keep editing the layers.');
   });
@@ -78,7 +78,7 @@ async function loadProject(file) {
   const layers = [];
   for (const q of p.layers) {
     const l = newLayer(String(q.name), await dec(q.canvas), num(q.x, -1e5, 1e5, 0), num(q.y, -1e5, 1e5, 0));
-    l.visible = !!q.visible; l.opacity = num(q.opacity, 0, 1, 1); l.blend = BLENDS.some(b => b[0] === q.blend) ? q.blend : 'source-over'; l.mask = await dec(q.mask); l.adjMask = await dec(q.adjMask);
+    l.backdrop = !!q.backdrop; l.visible = !!q.visible; l.opacity = num(q.opacity, 0, 1, 1); l.blend = BLENDS.some(b => b[0] === q.blend) ? q.blend : 'source-over'; l.mask = await dec(q.mask); l.adjMask = await dec(q.adjMask);
     for (const k in ADJ_DEFAULT) l.adj[k] = num(q.adj?.[k], -1, 1, ADJ_DEFAULT[k]);
     const t = q.text; if (t && typeof t.str === 'string') l.text = { str: t.str.slice(0, 5000), font: FONTS.includes(t.font) ? t.font : FONTS[0], size: num(t.size, 2, 4000, 48), color: /^#[0-9a-f]{6}$/i.test(t.color) ? t.color : '#000000', bold: !!t.bold, italic: !!t.italic, align: ['left', 'center', 'right'].includes(t.align) ? t.align : 'left', auto: !!t.auto };
     layers.push(l);

@@ -7,6 +7,7 @@ const ICON = {
   plus: 'M12 5v14M5 12h14', image: 'M4 5h16v14H4zM4 16l5-5 4 4 3-3 4 4M15 9h.01', copy: 'M9 9h11v11H9zM15 9V4H4v11h5', mask: 'M4 5h16v14H4zM12 8a4 4 0 100 8 4 4 0 000-8z', merge: 'M12 3v11M7 10l5 5 5-5M4 20h16', trash: 'M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13',
   eye: 'M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12zM12 9a3 3 0 100 6 3 3 0 000-6z', eyeoff: 'M4 4l16 16M9 5.5A10 10 0 0112 5c6 0 10 7 10 7a18 18 0 01-3 3.700M6 7.500A17 17 0 002 12s4 7 10 7a10 10 0 004-.800',
   move: 'M12 3v18M3 12h18M9 6l3-3 3 3M9 18l3 3 3-3M6 9l-3 3 3 3M18 9l3 3-3 3', hand: 'M8 12V6a1.500 1.500 0 013 0v5-7a1.500 1.500 0 013 0v7-5a1.500 1.500 0 013 0v8c0 4-2 7-6 7-3 0-4-1-6-4l-2-4a1.500 1.500 0 012.500-1.500z',
+  fill: 'M11 3l9 9-8 8-8-8 7-7M4.500 12h15M21 15c1.500 2 1.500 4 0 4s-1.500-2 0-4z',
   text: 'M5 7V4h14v3M12 4v16M9 20h6', clone: 'M9 4h6l-1 7h-4zM6 11h12v5H6zM5 20h14', heal: 'M4.500 14.500l10-10a3.500 3.500 0 015 5l-10 10a3.500 3.500 0 01-5-5zM9 10l5 5M12 10.500h.01M13.500 12h.01M10.500 12h.01M12 13.500h.01', dodge: 'M12 8a4 4 0 100 8 4 4 0 000-8zM12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.500 1.500M17.500 17.500L19 19M19 5l-1.500 1.500M6.500 17.500L5 19', redeye: 'M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12zM12 9a3 3 0 100 6 3 3 0 000-6zM4 20L20 4',
   marker: 'M4 20l1-5L16 4l4 4L9 19zM13 7l4 4', eraser: 'M8 20l-5-5L14 4l7 7-9 9zM9 9l7 7M8 20h13', eyedropper: 'M4 20l1-4 8-8 3 3-8 8zM12 7l5 5M15 8l3-4 2 2-4 3',
   shape: 'M4 5h3M10 5h4M17 5h3v3M20 11v3M20 17v2h-3M14 19h-4M7 19H4v-2M4 14v-3M4 8V5', lasso: 'M7 16C1 13 3 5 12 5s11 7 5 10-9 0-9 2 3 2 2 4', wand: 'M4 20L15 9M17 3v4M15 5h4M20 11v3M18.500 12.500h3M9 4v2M8 5h2', selbrush: 'M5 19c0-4 2-5 5-5l9-10 1 1-9 10c0 3-2 4-6 4zM4 9V5h4', crop: 'M7 2v15h15M2 7h15v15',
@@ -18,7 +19,7 @@ let toastTimer;
 function toast(msg, ms = 3200) { const t = $('#toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('show'), ms); }
 
 /* ---------- tools ---------- */
-const TOOLS = [['move', 'Move and scale layer', 'v'], ['hand', 'Pan (or hold Space)', 'h'], null, ['marker', 'Marker', 'b'], ['eraser', 'Eraser', 'e'], ['eyedropper', 'Pick a color', 'i'], ['text', 'Text', 't'], null, ['heal', 'Healing brush: paint over blemishes', 'j'], ['clone', 'Clone stamp: copy from another spot', 'k'], ['dodge', 'Lighten or darken by painting (dodge and burn)', 'd'], ['redeye', 'Remove red-eye', 'r'], null, ['shape', 'Select a shape: rectangle, square, ellipse or circle', 'm'], ['lasso', 'Lasso: select freehand', 'l'], ['selbrush', 'Paint a selection', 's'], ['wand', 'Magic wand: select similar colors', 'w'], null, ['crop', 'Crop and straighten', 'c']];
+const TOOLS = [['move', 'Move and scale layer', 'v'], ['hand', 'Pan (or hold Space)', 'h'], null, ['marker', 'Marker', 'b'], ['eraser', 'Eraser', 'e'], ['fill', 'Fill an area with color (paint bucket)', 'g'], ['eyedropper', 'Pick a color', 'i'], ['text', 'Text', 't'], null, ['heal', 'Healing brush: paint over blemishes', 'j'], ['clone', 'Clone stamp: copy from another spot', 'k'], ['dodge', 'Lighten or darken by painting (dodge and burn)', 'd'], ['redeye', 'Remove red-eye', 'r'], null, ['shape', 'Select a shape: rectangle, square, ellipse or circle', 'm'], ['lasso', 'Lasso: select freehand', 'l'], ['selbrush', 'Paint a selection', 's'], ['wand', 'Magic wand: select similar colors', 'w'], null, ['crop', 'Crop and straighten', 'c']];
 for (const t of TOOLS) $('#tools').append(t ? el('button', { className: 'icon', title: `${t[1]} (${t[2].toUpperCase()})`, 'aria-label': t[1], onclick: () => setTool(t[0]), 'data-tool': t[0] }, icon(t[0])) : el('hr'));
 function syncTools() { document.querySelectorAll('[data-tool]').forEach(b => b.setAttribute('aria-pressed', b.dataset.tool === tool)); }
 
@@ -60,6 +61,8 @@ function syncOptions(light) {
     add(modes()); if (tool === 'wand') add(rangeOpt('Tolerance', 0, 100, opts.tolerance, '', v => { opts.tolerance = v; }, 1.5), check('Connected areas only', 'contiguous'), check('Look at all layers', 'allLayers'));
     add(el('button', { textContent: 'Select all', onclick: () => DO.selectall() }));
     if (tool === 'shape') add(el('span', { id: 'shapeinfo', textContent: shapeInfo() }), hint('Drag to select, then use the handles to resize or drag inside to move'));
+  } else if (tool === 'fill') {
+    add(...colorOpts(), rangeOpt('Tolerance', 0, 100, opts.tolerance, '', v => { opts.tolerance = v; }, 1.5), check('Connected areas only', 'contiguous'), el('button', { textContent: 'Add as background', title: 'Put this color behind the whole picture', onclick: () => addBackground(brush.color) }), hint('Click an area to fill it'));
   } else if (tool === 'eyedropper') add(...colorOpts(), hint('Click the photo to pick the marker color'));
   else if (tool === 'text') {
     const t = active()?.text || textStyle, size = t.size || Math.max(12, Math.round(Math.min(doc?.w || 600, doc?.h || 600) / 12));
@@ -339,7 +342,7 @@ const DO = {
   invert: () => modifySelection('Invert selection', inverted), grow: () => modifySelection('Grow selection', s => grown(s, edgePx())), shrink: () => modifySelection('Shrink selection', s => inverted(grown(inverted(s), edgePx()))), feather: () => modifySelection('Soften selection', s => feathered(s, edgePx())),
   deselect: () => { if (doc.sel) act('Deselect', () => { doc.sel = null; }); }, selectall: () => act('Select all', () => { doc.sel = shapeCanvas(g => g.fillRect(0, 0, doc.w, doc.h)); }),
   resetadj: () => { const l = active(); if (l && !isNeutral(l.adj)) { editAdj({ ...ADJ_DEFAULT }); commitAdj('Reset adjustments'); } }, resetlevels: () => { if (active()) { editAdj({ black: 0, mid: .5, white: 1 }); commitAdj('Reset levels'); } }, auto: autoLevels,
-  addlayer: () => act('New layer', () => insertLayer(newLayer(uniqueName('Layer'), mk(doc.w, doc.h)))), addimage: () => chooseFiles(true), duplicate: duplicateLayer, mask: addMask, merge: mergeDown, dellayer: deleteLayer,
+  addlayer: () => act('New layer', () => insertLayer(newLayer(uniqueName('Layer'), mk(doc.w, doc.h)))), addimage: () => chooseFiles(true), duplicate: duplicateLayer, background: () => addBackground('#ffffff'), mask: addMask, merge: mergeDown, dellayer: deleteLayer,
 };
 const NO_DOC = new Set(['open', 'new']);
 function run(name) { if (stroke || drag || (!doc && !NO_DOC.has(name))) return; commitText(); if (adjBefore) commitAdj('Adjustment'); try { DO[name](); } catch (e) { console.error(e); toast(e.message, 7000); } }

@@ -218,6 +218,29 @@ function fillSelected(color) {
     l.canvas = copyOf(l.canvas); cx(l.canvas).drawImage(f, 0, 0);
   });
 }
+/** Paint bucket: fill the similar-colored area around a point on the active layer. */
+function bucketFill(px, py, color, tol, contiguous) {
+  const l = needLayer(); if (!l) return; const x = Math.floor(px), y = Math.floor(py); if (x < 0 || y < 0 || x >= doc.w || y >= doc.h) return;
+  const at = (c, ox = 0, oy = 0) => cx(redrawn(c, 1, 1, g => g.drawImage(c, ox - x, oy - y))).getImageData(0, 0, 1, 1).data[3];
+  if (doc.sel && at(doc.sel) < 8) return toast('Click inside the selection, or deselect first');
+  const clear = at(finalPixels(l), l.x, l.y) < 8;
+  if (clear && l.mask) return toast('This part is hidden by the layer\'s mask. Use Add background to put color behind it.');
+  // On a clear spot, reach through half-transparent edges too and paint behind them, so cutouts get no halo.
+  const area = wand(x, y, clear ? 96 : tol, contiguous, false), edge = grown(area, 1);
+  const shape = clear ? edge : shapeCanvas(g => { g.globalAlpha = .5; g.drawImage(edge, 0, 0); g.globalAlpha = 1; g.drawImage(area, 0, 0); });
+  const s = cx(shape); if (doc.sel) { s.globalCompositeOperation = 'destination-in'; s.drawImage(doc.sel, 0, 0); }
+  s.globalCompositeOperation = 'source-in'; s.fillStyle = color; s.fillRect(0, 0, doc.w, doc.h);
+  act('Fill', () => { rasterize(l); bake(l); ensureCovers(l); l.canvas = copyOf(l.canvas); const g = cx(l.canvas); if (clear) g.globalCompositeOperation = 'destination-over'; g.drawImage(shape, -l.x, -l.y); });
+}
+/** Put a solid color behind everything. Using it again just changes that color. */
+function addBackground(color) {
+  const solid = () => { const c = mk(doc.w, doc.h), g = cx(c); g.fillStyle = color; g.fillRect(0, 0, doc.w, doc.h); return c; }, old = doc.layers[0];
+  if (old?.backdrop) return act('Background color', () => { Object.assign(old, { canvas: solid(), x: 0, y: 0, visible: true, opacity: 1, mask: null, adj: { ...ADJ_DEFAULT }, adjMask: null, _cache: null }); if (doc.activeId === old.id) editMask = false; });
+  sizeBuffers(); compose({ x: 0, y: 0, w: doc.w, h: doc.h });
+  const d = cx(comp).getImageData(0, 0, doc.w, doc.h).data; let clear = false; for (let i = 3; i < d.length; i += 4) if (d[i] < 250) { clear = true; break; }
+  act('Add background', () => { const l = newLayer(uniqueName('Background'), solid()); l.backdrop = true; doc.layers.unshift(l); doc.activeId ??= l.id; });
+  if (!clear) toast('Background added, but the photo covers it. Erase the parts you want to replace, or use the Fill tool on them.', 6000);
+}
 /** Pixels inside the selection (or the whole layer), as {canvas,x,y}. */
 function pickedPixels(l) {
   const c = finalPixels(l); if (!doc.sel) return { canvas: c, x: l.x, y: l.y };
