@@ -61,11 +61,14 @@ function handleBox() {
 const handlePos = (b, h) => ({ x: h.includes('w') ? b.x : h.includes('e') ? b.x + b.w : b.x + b.w / 2, y: h.includes('n') ? b.y : h.includes('s') ? b.y + b.h : b.y + b.h / 2 });
 function drawOver() {
   const g = cx(overC), k = view.dpr; g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, overC.width, overC.height); if (showOriginal) return;
-  if (stroke && isOverlay(stroke)) { g.globalAlpha = .4; g.drawImage(strokeRaw, view.x * k, view.y * k, doc.w * view.zoom * k, doc.h * view.zoom * k); g.globalAlpha = 1; }
   if (doc.sel && !drag?.adjust && !(tool === 'crop' && crop?.angle)) {
     g.drawImage(selectionEdge(), 0, 0); g.globalCompositeOperation = 'source-in';
     const p = g.createPattern(antTile, 'repeat'); p.setTransform(new DOMMatrix([k, 0, 0, k, antPhase * k, 0])); g.fillStyle = p; g.fillRect(0, 0, overC.width, overC.height); g.globalCompositeOperation = 'source-over';
   }
+  // The outline above recolors whatever is already on this canvas, so these go in afterwards, underneath it.
+  g.globalCompositeOperation = 'destination-over'; drawClonePreview(g);
+  if (stroke && isOverlay(stroke)) { g.globalAlpha = .4; g.drawImage(strokeRaw, view.x * k, view.y * k, doc.w * view.zoom * k, doc.h * view.zoom * k); g.globalAlpha = 1; }
+  g.globalCompositeOperation = 'source-over';
   g.setTransform(k, 0, 0, k, 0, 0);
   const sx = x => view.x + x * view.zoom, sy = y => view.y + y * view.zoom;
   if (drag?.shape) {

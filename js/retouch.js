@@ -17,6 +17,34 @@ function cloneOffset(t, p) {
   if (s.dx === null) { s.dx = Math.round(s.x - p.x); s.dy = Math.round(s.y - p.y); }
   return { x: s.dx, y: s.dy };
 }
+/** Show, inside the brush circle, what one click of the clone stamp would leave there. Works at screen size, so big photos stay quick. */
+const previewC = [];
+function drawClonePreview(g) {
+  const s = cloneFrom.clone, l = active(), set = brush.clone; if (tool !== 'clone' || !opts.preview || !s || !l?.visible || stroke || drag || !pointer || pickingSource() || panning()) return;
+  const k = view.dpr, ox = Math.round(view.x * k), oy = Math.round(view.y * k), sx = Math.round(doc.w * view.zoom * k) / doc.w, sy = Math.round(doc.h * view.zoom * k) / doc.h; // same placement as drawView
+  const p = toDoc(pointer), r = set.size / 2, dx = s.dx === null ? Math.round(s.x - p.x) : s.dx, dy = s.dx === null ? Math.round(s.y - p.y) : s.dy;
+  const x0 = Math.max(0, ox, Math.floor(ox + (p.x - r) * sx)), y0 = Math.max(0, oy, Math.floor(oy + (p.y - r) * sy)), w = Math.min(viewC.width, Math.round(ox + doc.w * sx), Math.ceil(ox + (p.x + r) * sx)) - x0, h = Math.min(viewC.height, Math.round(oy + doc.h * sy), Math.ceil(oy + (p.y + r) * sy)) - y0;
+  if (w <= 0 || h <= 0) return;
+  if (!previewC.length || previewC[0].width < w || previewC[0].height < h) for (let i = 0; i < 3; i++) previewC[i] = mk(Math.max(w, previewC[i]?.width || 0), Math.max(h, previewC[i]?.height || 0));
+  const [dab, layer, all] = previewC, start = c => { const q = cx(c); q.clearRect(0, 0, c.width, c.height); q.setTransform(sx, 0, 0, sy, ox - x0, oy - y0); q.imageSmoothingEnabled = view.zoom < 2; q.imageSmoothingQuality = 'medium'; return q; };
+  const d = start(dab);
+  if (set.hard >= 98) d.fillStyle = '#fff';
+  else { d.fillStyle = d.createRadialGradient(p.x, p.y, r * set.hard / 100, p.x, p.y, r); for (let i = 0; i <= 16; i++) { const t = i / 16, v = 1 - t * t * (3 - 2 * t); d.fillStyle.addColorStop(t, `rgba(255,255,255,${1 - (1 - .55 * v) ** 5})`); } } // a click stamps five times
+  d.beginPath(); d.arc(p.x, p.y, r, 0, 7); d.fill();
+  if (doc.sel) { d.globalCompositeOperation = 'destination-in'; d.drawImage(doc.sel, 0, 0); }
+  d.globalCompositeOperation = 'source-in'; d.drawImage(adjusted(l), l.x - dx, l.y - dy);
+  const a = start(all);
+  for (const q of doc.layers) {
+    if (!q.visible) continue; a.globalAlpha = q.opacity; a.globalCompositeOperation = q.blend;
+    if (q !== l && !q.mask) { a.drawImage(adjusted(q), q.x, q.y); continue; }
+    const t = start(layer); t.drawImage(adjusted(q), q.x, q.y);
+    if (q === l) { t.save(); t.setTransform(1, 0, 0, 1, 0, 0); t.globalAlpha = set.opacity / 100; t.drawImage(dab, 0, 0); t.restore(); }
+    if (q.mask) { t.globalCompositeOperation = 'destination-in'; t.drawImage(q.mask, q.x, q.y); }
+    a.save(); a.setTransform(1, 0, 0, 1, 0, 0); a.drawImage(layer, 0, 0); a.restore();
+  }
+  a.globalAlpha = 1; a.globalCompositeOperation = 'destination-over'; a.setTransform(1, 0, 0, 1, ox - x0, oy - y0); a.fillStyle = a.createPattern(checker, 'repeat'); a.fillRect(x0 - ox, y0 - oy, w, h);
+  g.save(); g.setTransform(1, 0, 0, 1, 0, 0); g.beginPath(); g.ellipse(ox + p.x * sx, oy + p.y * sy, r * sx, r * sy, 0, 0, 7); g.clip(); g.drawImage(all, 0, 0, w, h, x0, y0, w, h); g.restore();
+}
 /** Editing pixels turns a text layer into an ordinary one. */
 function rasterize(l) { if (!l.text) return false; l.text = null; toast('This text is now part of the picture, so its wording can\'t be edited (undo to go back)'); return true; }
 

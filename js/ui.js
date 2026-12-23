@@ -48,6 +48,7 @@ function syncOptions(light) {
       if (tool === 'dodge') add(segment([[false, 'Lighten'], [true, 'Darken']], opts.burn, v => { opts.burn = v; }));
       add(rangeOpt('Hardness', 0, 100, b.hard, '%', v => { b.hard = v; })); if (tool !== 'heal') add(rangeOpt(tool === 'dodge' ? 'Strength' : 'Opacity', 1, 100, b.opacity, '%', v => { b.opacity = v; }));
       if (tool === 'heal' && cloneFrom.heal) add(el('button', { textContent: 'Choose source automatically', onclick: () => { cloneFrom.heal = null; syncOptions(); refreshOver(); } }));
+      if (tool === 'clone') add(check('Preview', 'preview'));
       add(hint({ clone: 'Hold Option and click where to copy from, then let go and paint', heal: 'Paint over a blemish. Hold Option and click to choose the source yourself.', dodge: 'Hold Option to do the opposite' }[tool]));
     }
     else {

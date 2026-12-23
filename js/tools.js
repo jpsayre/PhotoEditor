@@ -2,7 +2,7 @@
 
 let tool = 'marker', drag = null, crop = null, spaceDown = false, lastEnd = null;
 const brush = { marker: { size: 60, hard: 100, opacity: 100 }, eraser: { size: 60, hard: 100, opacity: 100 }, selbrush: { size: 60 }, clone: { size: 80, hard: 50, opacity: 100 }, heal: { size: 50, hard: 80, opacity: 100 }, dodge: { size: 200, hard: 0, opacity: 40 }, redeye: { size: 50 }, color: '#ffffff' };
-const opts = { mode: 'new', tolerance: 20, contiguous: true, allLayers: true, burn: false, shape: 'rect' };
+const opts = { mode: 'new', tolerance: 20, contiguous: true, allLayers: true, burn: false, preview: true, shape: 'rect' };
 const RETOUCH = ['clone', 'heal', 'dodge'];
 const isBrush = t => ['marker', 'eraser', 'selbrush', 'redeye', ...RETOUCH].includes(t);
 const brushSize = () => brush[tool]?.size ?? 0;
