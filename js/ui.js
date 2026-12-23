@@ -336,7 +336,7 @@ function exportDialog() {
 /* ---------- commands and shortcuts ---------- */
 const edgePx = () => Math.max(1, Math.min(200, +$('#edge').value || 2));
 const DO = {
-  open: () => chooseFiles(false), new: newDialog, project: () => saveProject(), projectcopy: () => saveProject(true), undo, redo, resize: resizeDialog, export: exportDialog,
+  open: () => chooseFiles(false), new: newProject, blank: newDialog, project: () => saveProject(), projectcopy: () => saveProject(true), undo, redo, resize: resizeDialog, export: exportDialog,
   rotl: () => rotate90(false), rotr: () => rotate90(true), fliph: () => flip(true), flipv: () => flip(false),
   zoomin: () => zoomTo(view.zoom * 1.25), zoomout: () => zoomTo(view.zoom / 1.25), zoom100: () => zoomTo(1), fit: fitView,
   fill: () => fillSelected(brush.color), erase: deleteSelected, tolayer: layerFromSelection, cropsel: () => { const b = maskBounds(doc.sel); if (b) cropTo(b); },
@@ -345,7 +345,7 @@ const DO = {
   resetadj: () => { const l = active(); if (l && !isNeutral(l.adj)) { editAdj({ ...ADJ_DEFAULT }); commitAdj('Reset adjustments'); } }, resetlevels: () => { if (active()) { editAdj({ black: 0, mid: .5, white: 1 }); commitAdj('Reset levels'); } }, auto: autoLevels,
   addlayer: () => act('New layer', () => insertLayer(newLayer(uniqueName('Layer'), mk(doc.w, doc.h)))), addimage: () => chooseFiles(true), duplicate: duplicateLayer, background: () => addBackground('#ffffff'), mask: addMask, merge: mergeDown, dellayer: deleteLayer,
 };
-const NO_DOC = new Set(['open', 'new']);
+const NO_DOC = new Set(['open', 'blank']);
 function run(name) { if (stroke || drag || (!doc && !NO_DOC.has(name))) return; commitText(); if (adjBefore) commitAdj('Adjustment'); try { DO[name](); } catch (e) { console.error(e); toast(e.message, 7000); } }
 document.addEventListener('click', e => { const b = e.target.closest('[data-do]'); if (b) { run(b.dataset.do); if (e.detail) b.blur(); } });
 addEventListener('keydown', e => {

@@ -10,7 +10,7 @@
 <body>
 <header>
   <button data-do="open">Open…</button>
-  <button data-do="new">New…</button>
+  <button data-do="new" class="needs" title="Close this picture and start with another photo or a blank canvas">New…</button>
   <button data-do="project" class="needs" title="Save this project so you can keep editing it later">Save project</button>
   <button data-do="projectcopy" class="needs" title="Save a separate copy and keep working on this one" hidden>Save a copy…</button>
   <i class="sep"></i>
@@ -32,7 +32,7 @@
   <div id="start">
     <h1>Drop a photo here</h1>
     <p>or paste one with ⌘V. JPG, PNG, WebP, GIF and AVIF all work.</p>
-    <div><button data-do="open" class="primary">Choose a photo…</button><button data-do="new">Blank canvas…</button></div>
+    <div><button data-do="open" class="primary">Choose a photo…</button><button data-do="blank">Blank canvas…</button></div>
     <p class="dim">Photos stay on this computer. Nothing is uploaded.</p>
   </div>
   <div id="selbar" role="toolbar" aria-label="Selection">

@@ -20,6 +20,16 @@ function startDoc(name, w, h, layers) {
   document.body.classList.add('has-doc'); document.title = `${name} – Photo Editor`;
   layoutView(); if (tool === 'crop') setTool('move'); fitView(); changed(); keepOriginal();
 }
+/** Close the picture and go back to the opening screen, where the next photo sets the canvas size. */
+async function newProject() {
+  if (!doc || saving || (dirty && !await ask('Start a new project?', 'Changes since you last saved this project will be lost.', 'Start new'))) return;
+  if (tool === 'crop') setTool('move');
+  textEdit = null; textBox.hidden = true; cloneFrom.clone = cloneFrom.heal = null; showOriginal = false; stroke = xform = drag = crop = null;
+  doc = original = projectFile = edge = lastEnd = null; history.past.length = history.future.length = 0; dirty = editMask = false; fileName = 'untitled';
+  document.body.classList.remove('has-doc', 'comparing'); document.title = 'Photo Editor'; $('#info').textContent = ''; $('#list').replaceChildren(); $('#selbar').hidden = true;
+  for (const c of [viewC, overC, $('#hist')]) cx(c).clearRect(0, 0, c.width, c.height);
+  syncOptions(); syncAdjust();
+}
 /** Remember how the picture looked when opened (reduced for very large photos, to save memory). */
 function keepOriginal() { const k = Math.min(1, 4096 / Math.max(doc.w, doc.h)); original = { w: doc.w, h: doc.h, c: flat(doc.w * k, doc.h * k) }; }
 const okToReplace = async () => !doc || !dirty || await ask('Replace the current image?', 'Your edits to it haven\'t been exported since the last change and will be lost.', 'Replace');
