@@ -18,7 +18,7 @@ const active = () => doc?.layers.find(l => l.id === doc.activeId);
 const uniqueName = base => { const names = new Set(doc.layers.map(l => l.name)); let n = base, i = 2; while (names.has(n)) n = `${base} ${i++}`; return n; };
 
 function newLayer(name, canvas, x = 0, y = 0) {
-  return { id: nextId++, name, canvas, x, y, visible: true, opacity: 1, blend: 'source-over', mask: null, adj: { ...ADJ_DEFAULT }, adjMask: null, text: null };
+  return { id: nextId++, name, canvas, x, y, visible: true, opacity: 1, blend: 'source-over', mask: null, adj: { ...ADJ_DEFAULT }, adjMask: null, radials: [], text: null };
 }
 
 /* ---------- history ---------- */
@@ -64,25 +64,35 @@ const redo = () => step(history.future, history.past, 'redo');
 function act(label, fn) { commitText(); const before = snapshot(); try { if (fn() === false) return; } catch (e) { restore(before); changed(); throw e; } pushState(label, before); }
 
 /* ---------- layer pixels ---------- */
-/** Layer image with its slider adjustments applied (cached). */
-function adjusted(l) {
-  if (isNeutral(l.adj)) return l.canvas;
-  const key = JSON.stringify(l.adj), k = l._cache;
-  if (k && k.key === key && k.src === l.canvas && k.ver === l.canvas._v && k.am === l.adjMask) return k.out;
-  let out = Adjuster.get('main').render(l.canvas, l.adj);
-  if (l.adjMask) {
-    const a = cx(out); a.globalCompositeOperation = 'destination-in'; a.drawImage(l.adjMask, 0, 0);
-    const base = copyOf(l.canvas), b = cx(base);
-    b.globalCompositeOperation = 'destination-out'; b.drawImage(l.adjMask, 0, 0);
-    b.globalCompositeOperation = 'lighter'; b.drawImage(out, 0, 0); out = base;
-  }
-  l._cache = { key, src: l.canvas, ver: l.canvas._v, am: l.adjMask, out };
+const isPlain = l => isNeutral(l.adj) && l.radials.every(r => isNeutral(r.adj));
+/** Layer image with its slider adjustments applied, then each circle's (cached). Pass a circle's id to stop before it. */
+function adjusted(l, until) {
+  if (isPlain(l)) return l.canvas;
+  const c = l._cache ??= {}; for (const k in c) if (k !== 'base' && !l.radials.some(r => r.id === +k)) delete c[k];
+  let out = adjustStage(c, 'base', l.canvas, l.adj, l.adjMask);
+  for (const r of l.radials) { if (r.id === until) break; out = adjustStage(c, r.id, out, r.adj, r); }
   return out;
 }
-/** Make slider changes permanent in the layer's pixels. */
-function bake(l) {
-  if (isNeutral(l.adj)) return false;
-  l.text = null; l.canvas = copyOf(adjusted(l)); l.adj = { ...ADJ_DEFAULT }; l.adjMask = null; l._cache = null; return true;
+/** Adjust a picture everywhere, or only where a mask canvas or circle says. */
+function adjustStage(c, name, src, adj, area) {
+  if (isNeutral(adj)) { delete c[name]; return src; }
+  const look = JSON.stringify(adj), round = area && !area.getContext, where = round ? [area.x, area.y, area.rx, area.ry, area.a, area.fade, area.out].join() : area;
+  const k = c[name], same = k && k.src === src && k.ver === src._v && k.look === look; if (same && k.where === where) return k.out;
+  const raw = (same && k.raw) || Adjuster.get('main').render(src, adj), keep = round && !!drag?.radial; let out = raw;
+  if (area) {
+    const mask = round ? radialMask(area, src.width, src.height) : area; if (keep) out = copyOf(raw);
+    const a = cx(out); a.globalCompositeOperation = 'destination-in'; a.drawImage(mask, 0, 0);
+    const base = copyOf(src), b = cx(base);
+    b.globalCompositeOperation = 'destination-out'; b.drawImage(mask, 0, 0);
+    b.globalCompositeOperation = 'lighter'; b.drawImage(out, 0, 0); out = base; if (round && !keep) radialScratch = null;
+  }
+  c[name] = { look, src, ver: src._v, where, out, raw: keep ? raw : null };
+  return out;
+}
+/** Make slider changes permanent in the layer's pixels. Circles are included unless keepCircles. */
+function bake(l, keepCircles) {
+  if (keepCircles ? isNeutral(l.adj) : isPlain(l)) return false;
+  l.text = null; l.canvas = copyOf(adjusted(l, keepCircles ? l.radials[0]?.id : undefined)); l.adj = { ...ADJ_DEFAULT }; l.adjMask = null; l._cache = null; if (!keepCircles) l.radials = []; return true;
 }
 function finalPixels(l) {
   const c = copyOf(adjusted(l));
@@ -91,6 +101,7 @@ function finalPixels(l) {
 }
 /** Redraw every canvas a layer owns through the same geometry change. */
 function remap(l, w, h, draw) {
+  mapRadials(l, draw);
   l.canvas = redrawn(l.canvas, w, h, draw);
   if (l.mask) l.mask = redrawn(l.mask, w, h, draw);
   if (l.adjMask) l.adjMask = redrawn(l.adjMask, w, h, draw);
@@ -235,7 +246,7 @@ function bucketFill(px, py, color, tol, contiguous) {
 /** Put a solid color behind everything. Using it again just changes that color. */
 function addBackground(color) {
   const solid = () => { const c = mk(doc.w, doc.h), g = cx(c); g.fillStyle = color; g.fillRect(0, 0, doc.w, doc.h); return c; }, old = doc.layers[0];
-  if (old?.backdrop) return act('Background color', () => { Object.assign(old, { canvas: solid(), x: 0, y: 0, visible: true, opacity: 1, mask: null, adj: { ...ADJ_DEFAULT }, adjMask: null, _cache: null }); if (doc.activeId === old.id) editMask = false; });
+  if (old?.backdrop) return act('Background color', () => { Object.assign(old, { canvas: solid(), x: 0, y: 0, visible: true, opacity: 1, mask: null, adj: { ...ADJ_DEFAULT }, adjMask: null, radials: [], _cache: null }); if (doc.activeId === old.id) editMask = false; });
   sizeBuffers(); compose({ x: 0, y: 0, w: doc.w, h: doc.h });
   const d = cx(comp).getImageData(0, 0, doc.w, doc.h).data; let clear = false; for (let i = 3; i < d.length; i += 4) if (d[i] < 250) { clear = true; break; }
   act('Add background', () => { const l = newLayer(uniqueName('Background'), solid()); l.backdrop = true; doc.layers.unshift(l); doc.activeId ??= l.id; });
@@ -268,7 +279,7 @@ function mergeDown() {
     const tp = finalPixels(t), bp = finalPixels(b), x = Math.min(t.x, b.x), y = Math.min(t.y, b.y);
     const c = mk(Math.max(t.x + tp.width, b.x + bp.width) - x, Math.max(t.y + tp.height, b.y + bp.height) - y), g = cx(c);
     g.drawImage(bp, b.x - x, b.y - y); g.globalAlpha = t.opacity; g.globalCompositeOperation = t.blend; g.drawImage(tp, t.x - x, t.y - y);
-    Object.assign(b, { canvas: c, x, y, mask: null, adjMask: null, adj: { ...ADJ_DEFAULT }, text: null, _cache: null });
+    Object.assign(b, { canvas: c, x, y, mask: null, adjMask: null, radials: [], adj: { ...ADJ_DEFAULT }, text: null, _cache: null });
     doc.layers.splice(i, 1); doc.activeId = b.id; editMask = false;
   });
 }

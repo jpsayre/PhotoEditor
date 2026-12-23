@@ -23,7 +23,7 @@ function renderText(l) {
 }
 const canRescaleText = l => l.text && !l.mask && !l.adjMask;
 function rescaleText(l, k) {
-  const t = l.text; l.text = { ...t, size: Math.max(2, t.size * k) }; if (renderText(l)) return true; l.text = t; return false;
+  const t = l.text; l.text = { ...t, size: Math.max(2, t.size * k) }; if (renderText(l)) { mapRadials(l, (g, c) => g.drawImage(c, 0, 0, c.width * k, c.height * k)); return true; } l.text = t; return false;
 }
 const textAt = p => [...doc.layers].reverse().find(l => l.text && l.visible && p.x >= l.x && p.y >= l.y && p.x <= l.x + l.canvas.width && p.y <= l.y + l.canvas.height);
 

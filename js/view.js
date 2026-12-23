@@ -89,6 +89,7 @@ function drawOver() {
     if (tool !== 'shape') { g.strokeStyle = 'rgba(0,0,0,.6)'; g.lineWidth = 3; g.strokeRect(x, y, w, h); g.strokeStyle = '#fff'; g.lineWidth = 1; g.strokeRect(x, y, w, h); }
     for (const n of hb.handles) { const p = handlePos(b, n); g.fillStyle = '#fff'; g.strokeStyle = '#222'; g.beginPath(); g.rect(sx(p.x) - 5, sy(p.y) - 5, 10, 10); g.fill(); g.stroke(); }
   }
+  drawRadials(g);
   if (pointer && pickingSource() && !panning()) { // just a crosshair while choosing the source
     const { x, y } = pointer;
     for (const [c, w] of [['rgba(0,0,0,.8)', 3.5], ['#fff', 1.5]]) {

@@ -2,7 +2,7 @@
 
 let tool = 'marker', drag = null, crop = null, spaceDown = false, lastEnd = null;
 const brush = { marker: { size: 60, hard: 100, opacity: 100 }, eraser: { size: 60, hard: 100, opacity: 100 }, selbrush: { size: 60 }, clone: { size: 80, hard: 50, opacity: 100 }, heal: { size: 50, hard: 80, opacity: 100 }, dodge: { size: 200, hard: 0, opacity: 40 }, redeye: { size: 50 }, color: '#ffffff' };
-const opts = { mode: 'new', tolerance: 20, contiguous: true, allLayers: true, burn: false, preview: true, shape: 'rect' };
+const opts = { mode: 'new', tolerance: 20, contiguous: true, allLayers: true, burn: false, preview: true, radRound: true, radOut: true, radFade: 80, shape: 'rect' };
 const RETOUCH = ['clone', 'heal', 'dodge'];
 const isBrush = t => ['marker', 'eraser', 'selbrush', 'redeye', ...RETOUCH].includes(t);
 const brushSize = () => brush[tool]?.size ?? 0;
@@ -30,7 +30,7 @@ function startStroke(p, e) {
   if (tool === 'heal') stroke.shift = cloneOffset('heal', p);
   if (tool === 'dodge') { // paint through to a brighter or darker copy of the layer
     const look = { ...ADJ_DEFAULT, exposure: opts.burn !== e.altKey ? -.5 : .5 }, gl = Adjuster.get('main');
-    stroke.final = gl.render(l.canvas, look); stroke.src = isNeutral(l.adj) ? stroke.final : gl.render(adjusted(l), look); stroke.op = 'source-atop'; stroke.burn = look.exposure < 0;
+    stroke.final = gl.render(l.canvas, look); stroke.src = isPlain(l) ? stroke.final : gl.render(adjusted(l), look); stroke.op = 'source-atop'; stroke.burn = look.exposure < 0;
   }
   sizeBuffers(); for (const c of [strokeRaw, strokeClip]) cx(c).clearRect(0, 0, doc.w, doc.h);
   if (structural) invalidate();
@@ -169,9 +169,9 @@ function sample(src, x, y) {
 const hex = c => '#' + c.map(v => Math.round(v).toString(16).padStart(2, '0')).join('');
 function pickColor(p) { const c = sample(comp, p.x, p.y); if (c) { brush.color = hex(c); syncOptions(); } }
 function pickNeutral(p) {
-  const l = needLayer(); if (!l) return; const c = sample(inScope(l) ? l.canvas : adjusted(l), p.x - l.x, p.y - l.y); if (!c) return toast('Click a spot on this layer that should be gray or white');
+  const l = needLayer(); if (!l) return; const q = curRadial(), c = sample(q ? adjusted(l, q.id) : inScope(l) ? l.canvas : adjusted(l), p.x - l.x, p.y - l.y); if (!c) return toast('Click a spot on this layer that should be gray or white');
   const [r, g, b] = c.map(v => Math.max(v, 1)), lim = v => Math.max(-1, Math.min(1, v));
-  act('Neutral point', () => { enterScope(l); l.adj.temperature = lim(Math.log2(b / r)); l.adj.tint = lim(Math.log2(g / Math.sqrt(r * b)) / .6); });
+  editAdj({ temperature: lim(Math.log2(b / r)), tint: lim(Math.log2(g / Math.sqrt(r * b)) / .6) }); commitAdj('Neutral point');
   setTool(prevTool);
 }
 
@@ -199,6 +199,7 @@ overC.addEventListener('pointerdown', e => {
   if (tool === 'fill') return e.altKey ? (drag = { pick: true }, pickColor(d)) : bucketFill(d.x, d.y, brush.color, opts.tolerance, opts.contiguous);
   if (tool === 'eyedropper') { drag = { pick: true }; return pickColor(d); }
   if (tool === 'neutral') return pickNeutral(d);
+  if (tool === 'radial') return radialDown(p, d);
   if (tool === 'move') { const l = needLayer(); if (!l) return; const h = hitHandle(p); const o = { x: l.x, y: l.y, w: l.canvas.width, h: l.canvas.height }; drag = { move: true, h: h && h !== 'in' ? h : null, a: d, o, l }; return; }
   if (tool === 'crop') { const h = hitHandle(p); if (h) drag = { crop: true, h, a: d, o: { ...crop } }; }
 });
@@ -210,6 +211,7 @@ overC.addEventListener('pointermove', e => {
   if (drag.pan) { view.x = drag.x + p.x - drag.p.x; view.y = drag.y + p.y - drag.p.y; return refreshView(); }
   if (drag.paint && stroke) { const list = e.getCoalescedEvents?.() || []; for (const q of list.length ? list : [e]) { const at = lockAxis(toDoc(local(q)), e.shiftKey); if (at) { extendStroke(at); pointer = { x: view.x + at.x * view.zoom, y: view.y + at.y * view.zoom }; } } return refreshOver(); }
   if (drag.pick) return pickColor(d);
+  if (drag.radial) return radialMove(p, d, e.shiftKey);
   if (drag.adjust) {
     const { h, o, from } = drag.adjust, n = h === 'in' ? { ...o, x: o.x + d.x - from.x, y: o.y + d.y - from.y } : resizeBox(o, h, d, isEven(drag.type) ? 1 : e.shiftKey && h.length === 2 ? o.w / o.h : null);
     drag.a = { x: n.x, y: n.y }; drag.b = { x: n.x + n.w, y: n.y + n.h }; drag.moved = true; syncOptions(true); return refreshOver();
@@ -229,6 +231,7 @@ overC.addEventListener('pointermove', e => {
 });
 function finishDrag() {
   const d = drag, box = d?.type && dragBox(); drag = null; if (!d) return;
+  if (d.radial) { radialUp(d); return setCursor(); }
   if (d.source) syncOptions();
   if (d.pick) rememberColor(brush.color);
   if (d.paint) endStroke();
@@ -251,7 +254,7 @@ function finishDrag() {
 }
 overC.addEventListener('pointerup', finishDrag);
 overC.addEventListener('dblclick', e => { if (tool !== 'move' || !doc) return; const l = textAt(toDoc(local(e))); if (l) { setTool('text'); editText(l); } });
-overC.addEventListener('pointercancel', () => { if (stroke) cancelStroke(); drag = null; xform = null; invalidate(); });
+overC.addEventListener('pointercancel', () => { if (stroke) cancelStroke(); if (drag?.radial) { restore(drag.before); dropRadialScratch(); changed(); } drag = null; xform = null; invalidate(); });
 overC.addEventListener('pointerleave', () => { if (!drag) { pointer = null; if (doc) refreshOver(); } });
 stage.addEventListener('wheel', e => {
   e.preventDefault(); if (!doc) return; const p = local(e);
@@ -263,6 +266,7 @@ function setCursor() {
   let c = 'crosshair'; if (panning()) c = drag?.pan ? 'grabbing' : 'grab';
   else if (isBrush(tool)) c = 'none';
   else if (tool === 'text') c = 'text';
+  else if (tool === 'radial') { const h = pointer && doc && hitRadial(pointer); c = !h ? 'crosshair' : h.part === 'x' ? 'ew-resize' : h.part === 'y' ? 'ns-resize' : h.part === 'fade' ? 'nwse-resize' : 'move'; }
   else if (tool === 'move' || tool === 'crop' || tool === 'shape') { let h = pointer && doc && hitHandle(pointer); if (tool === 'shape' && h === 'in' && opts.mode !== 'new') h = null; c = !h ? ({ move: 'move', crop: 'default' }[tool] || 'crosshair') : h === 'in' ? 'move' : ({ nw: 'nwse', se: 'nwse', ne: 'nesw', sw: 'nesw', n: 'ns', s: 'ns', e: 'ew', w: 'ew' })[h] + '-resize'; }
   overC.style.cursor = c;
 }
@@ -270,5 +274,6 @@ let prevTool = 'marker';
 function setTool(t) {
   if (stroke || drag) return; commitText(); if (t !== tool) prevTool = tool; tool = t;
   if (t === 'crop') { if (doc) cropSet.portrait = doc.h > doc.w; cropSet.angle = 0; resetCrop(); } else { if (crop) refreshView(); crop = null; }
-  setCursor(); syncTools(); syncOptions(); refreshOver();
+  if (t === 'radial' && !curRadial()) radialId = active()?.radials.at(-1)?.id ?? null;
+  setCursor(); syncTools(); syncOptions(); syncAdjust(); refreshOver();
 }
