@@ -43,7 +43,7 @@ function syncOptions(light) {
   const modes = () => segment([['new', 'New'], ['add', 'Add', 'or hold Shift'], ['subtract', 'Subtract', 'or hold Option']], opts.mode, v => { opts.mode = v; });
   if (isBrush(tool)) {
     const b = brush[tool]; add(rangeOpt('Size', 1, 1000, b.size, ' px', v => { b.size = v; }, 2.5));
-    if (tool === 'selbrush') add(modes());
+    if (tool === 'selbrush') add(modes(), savedButton());
     else if (tool === 'redeye') add(hint('Make the circle a little bigger than the pupil, then click it'));
     else if (RETOUCH.includes(tool)) {
       if (tool === 'dodge') add(segment([[false, 'Lighten'], [true, 'Darken']], opts.burn, v => { opts.burn = v; }));
@@ -61,7 +61,7 @@ function syncOptions(light) {
   } else if (['shape', 'lasso', 'wand'].includes(tool)) {
     if (tool === 'shape') { const s = el('select', { 'aria-label': 'Shape', onchange: () => { const v = s.value; s.blur(); chooseShape(v); } }, ...SHAPES.map(([v, t]) => el('option', { value: v, textContent: t }))); s.value = opts.shape; add(s); }
     add(modes()); if (tool === 'wand') add(rangeOpt('Tolerance', 0, 100, opts.tolerance, '', v => { opts.tolerance = v; }, 1.5), check('Connected areas only', 'contiguous'), check('Look at all layers', 'allLayers'));
-    add(el('button', { textContent: 'Select all', onclick: () => DO.selectall() }));
+    add(el('button', { textContent: 'Select all', onclick: () => DO.selectall() }), savedButton());
     if (tool === 'shape') add(el('span', { id: 'shapeinfo', textContent: shapeInfo() }), hint('Drag to select, then use the handles to resize or drag inside to move'));
   } else if (tool === 'fill') {
     add(...colorOpts(), rangeOpt('Tolerance', 0, 100, opts.tolerance, '', v => { opts.tolerance = v; }, 1.5), check('Connected areas only', 'contiguous'), el('button', { textContent: 'Add as background', title: 'Put this color behind the whole picture', onclick: () => addBackground(brush.color) }), hint('Click an area to fill it'));
@@ -382,7 +382,7 @@ const NO_DOC = new Set(['open', 'blank']);
 function run(name) { if (stroke || drag || (!doc && !NO_DOC.has(name))) return; commitText(); if (adjBefore) commitAdj('Adjustment'); try { DO[name](); } catch (e) { console.error(e); toast(e.message, 7000); } }
 document.addEventListener('click', e => { const b = e.target.closest('[data-do]'); if (b) { run(b.dataset.do); if (e.detail) b.blur(); } });
 addEventListener('keydown', e => {
-  if (e.key === 'Escape' && colorsOpen()) return;
+  if (e.key === 'Escape' && (colorsOpen() || savedOpen())) return;
   if (e.key === 'Alt') { if (doc && isBrush(tool)) e.preventDefault(); return setAlt(true); }
   if ($('#dlg').open || e.target.matches?.('input[type=text],input[type=number],select,textarea')) return;
   const k = e.key.toLowerCase(), cmd = e.metaKey || e.ctrlKey; let hit = null;

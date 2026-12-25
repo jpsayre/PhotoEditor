@@ -19,15 +19,29 @@ async function loadSelection(s, mode) {
     const c = await decode(s.blob).catch(() => { throw new Error(`Couldn't read the saved selection "${s.name}". The project file may be damaged.`); }); if (doc !== here) return;
     const shape = redrawn(c, doc.w, doc.h, g => { g.setTransform(s.m); g.drawImage(c, 0, 0); });
     if (!maskBounds(shape)) return toast(`"${s.name}" is outside the part of the photo you kept`);
-    if (mode === 'subtract' && !doc.sel) return toast('Select something first, then Option-click to take this away from it');
+    if (mode === 'subtract' && !doc.sel) return toast('Select something first, then take this away from it');
     combineSelection(shape, mode);
   });
 }
 /** Keep saved selections lined up when the whole photo is cropped, resized or turned. */
 function moveSaved(m) { if (doc.saved.length) doc.saved = doc.saved.map(s => ({ ...s, m: m.multiply(s.m) })); }
+
+/* ---------- the pop-up, opened from the selection tools ---------- */
+let savedClosed = 0; const savedPanel = $('#saved'), savedOpen = () => savedPanel.matches(':popover-open');
+const savedButton = () => el('button', { textContent: 'Saved selections' + (doc?.saved.length ? ` (${doc.saved.length})` : '…'), 'aria-haspopup': 'dialog', onclick: e => openSaved(e.currentTarget) });
+function openSaved(anchor) {
+  if (performance.now() - savedClosed < 250) return; // this click just closed it
+  const r = anchor.getBoundingClientRect(); savedPanel.showPopover(); syncSaved();
+  savedPanel.style.left = Math.max(8, Math.min(innerWidth - savedPanel.offsetWidth - 8, r.left)) + 'px'; savedPanel.style.top = r.bottom + 8 + 'px';
+}
+savedPanel.addEventListener('beforetoggle', e => { if (e.newState === 'closed') savedClosed = performance.now(); });
 function syncSaved() {
-  const box = $('#saved'); box.hidden = !doc.saved.length; if (box.hidden) return;
-  $('#savedlist').replaceChildren(...doc.saved.map(s => el('span', { className: 'preset' },
-    el('button', { textContent: s.name, title: `Select "${s.name}". Shift-click adds it to the current selection, Option-click takes it away.`, onclick: e => loadSelection(s, e.shiftKey ? 'add' : e.altKey ? 'subtract' : 'new') }),
-    el('button', { textContent: '×', title: `Delete "${s.name}"`, 'aria-label': `Delete saved selection ${s.name}`, onclick: () => act('Delete saved selection', () => { doc.saved = doc.saved.filter(q => q.id !== s.id); }) }))));
+  if (!savedOpen()) return; if (!doc) return savedPanel.hidePopover();
+  const use = (s, mode) => () => { savedPanel.hidePopover(); loadSelection(s, mode); }, icon = (t, title, onclick, disabled) => el('button', { className: 'icon', textContent: t, title, 'aria-label': title, onclick, disabled: !!disabled });
+  savedPanel.replaceChildren(el('h3', { textContent: 'Saved selections' }),
+    doc.saved.length ? el('ul', {}, ...doc.saved.map(s => el('li', {},
+      el('button', { className: 'pick', textContent: s.name, title: `Select "${s.name}"`, onclick: use(s, 'new') }),
+      icon('+', `Add "${s.name}" to the current selection`, use(s, 'add'), !doc.sel), icon('−', `Take "${s.name}" away from the current selection`, use(s, 'subtract'), !doc.sel),
+      icon('×', `Delete "${s.name}"`, () => act('Delete saved selection', () => { doc.saved = doc.saved.filter(q => q.id !== s.id); }))))) : el('p', { className: 'hint', textContent: 'None yet. Select an area, then save it here to use again later.' }),
+    el('button', { textContent: 'Save current selection…', className: 'keep', disabled: !doc.sel, onclick: () => { savedPanel.hidePopover(); saveSelection(); } }));
 }

@@ -56,7 +56,6 @@
     <h2>Layers<button data-do="background" class="link" title="Put white behind the whole picture. Change its color with the Fill tool.">Add white background</button></h2>
     <div class="row"><select id="blend" aria-label="Blend mode"></select><label>Opacity <input id="opacity" type="range" min="0" max="100"><output id="opval"></output></label></div>
     <ul id="list"></ul>
-    <div id="saved" hidden><h3>Saved selections</h3><div id="savedlist"></div></div>
     <div class="row foot">
       <button data-do="addlayer" class="icon" data-icon="plus" aria-label="New empty layer" title="New empty layer"></button>
       <button data-do="addimage" class="icon" data-icon="image" aria-label="Add image as layer" title="Add image as layer"></button>
@@ -70,6 +69,7 @@
 <div id="toast" role="status"></div>
 <div id="warn" hidden></div>
 <input type="file" id="file" multiple hidden>
+<div id="saved" popover role="dialog" aria-label="Saved selections"></div>
 <dialog id="dlg"></dialog>
 <script src="js/adjust.js"></script>
 <script src="js/doc.js"></script>

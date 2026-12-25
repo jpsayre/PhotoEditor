@@ -26,7 +26,7 @@ async function newProject() {
   if (tool === 'crop') setTool('move');
   textEdit = null; textBox.hidden = true; cloneFrom.clone = cloneFrom.heal = null; showOriginal = false; stroke = xform = drag = crop = null;
   doc = original = projectFile = edge = lastEnd = null; history.past.length = history.future.length = 0; dirty = editMask = false; fileName = 'untitled';
-  document.body.classList.remove('has-doc', 'comparing'); document.title = 'Photo Editor'; $('#info').textContent = ''; $('#list').replaceChildren(); $('#saved').hidden = true; $('#selbar').hidden = true;
+  document.body.classList.remove('has-doc', 'comparing'); document.title = 'Photo Editor'; $('#info').textContent = ''; $('#list').replaceChildren(); syncSaved(); $('#selbar').hidden = true;
   for (const c of [viewC, overC, $('#hist')]) cx(c).clearRect(0, 0, c.width, c.height);
   syncOptions(); syncAdjust();
 }
