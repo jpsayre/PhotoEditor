@@ -15,7 +15,7 @@ async function decode(file) {
 const baseName = f => (f.name || 'pasted image').replace(/\.[^.]+$/, '');
 function startDoc(name, w, h, layers) {
   if (textEdit) { textEdit = null; textBox.hidden = true; } cloneFrom.clone = cloneFrom.heal = null; showOriginal = false;
-  fileName = name; projectFile = null; doc = { name, w, h, dpi: null, up: 1, layers, activeId: layers.at(-1)?.id, sel: null };
+  fileName = name; projectFile = null; doc = { name, w, h, dpi: null, up: 1, layers, activeId: layers.at(-1)?.id, sel: null, saved: [] };
   history.past.length = history.future.length = 0; dirty = false; editMask = false; lastEnd = null; stroke = xform = drag = null;
   document.body.classList.add('has-doc'); document.title = `${name} – Photo Editor`;
   layoutView(); if (tool === 'crop') setTool('move'); fitView(); changed(); keepOriginal();
@@ -26,7 +26,7 @@ async function newProject() {
   if (tool === 'crop') setTool('move');
   textEdit = null; textBox.hidden = true; cloneFrom.clone = cloneFrom.heal = null; showOriginal = false; stroke = xform = drag = crop = null;
   doc = original = projectFile = edge = lastEnd = null; history.past.length = history.future.length = 0; dirty = editMask = false; fileName = 'untitled';
-  document.body.classList.remove('has-doc', 'comparing'); document.title = 'Photo Editor'; $('#info').textContent = ''; $('#list').replaceChildren(); $('#selbar').hidden = true;
+  document.body.classList.remove('has-doc', 'comparing'); document.title = 'Photo Editor'; $('#info').textContent = ''; $('#list').replaceChildren(); $('#saved').hidden = true; $('#selbar').hidden = true;
   for (const c of [viewC, overC, $('#hist')]) cx(c).clearRect(0, 0, c.width, c.height);
   syncOptions(); syncAdjust();
 }
@@ -81,7 +81,8 @@ const readUrl = b => new Promise((ok, no) => { const r = new FileReader(); r.onl
 async function projectBlob() {
   const enc = async c => (c ? readUrl(await toBlob(c, 'image/png')) : null), layers = [];
   for (const l of doc.layers) layers.push({ name: l.name, x: l.x, y: l.y, visible: l.visible, opacity: l.opacity, blend: l.blend, adj: l.adj, radials: l.radials, text: l.text, backdrop: !!l.backdrop, canvas: await enc(l.canvas), mask: await enc(l.mask), adjMask: await enc(l.adjMask) });
-  return new Blob([JSON.stringify({ app: 'PhotoEditor', version: 1, name: fileName, w: doc.w, h: doc.h, dpi: doc.dpi, up: doc.up, active: doc.layers.findIndex(l => l.id === doc.activeId), layers })], { type: 'application/json' });
+  const saved = []; for (const s of doc.saved) saved.push({ name: s.name, m: [s.m.a, s.m.b, s.m.c, s.m.d, s.m.e, s.m.f], data: await readUrl(s.blob) });
+  return new Blob([JSON.stringify({ app: 'PhotoEditor', version: 1, name: fileName, w: doc.w, h: doc.h, dpi: doc.dpi, up: doc.up, active: doc.layers.findIndex(l => l.id === doc.activeId), layers, saved })], { type: 'application/json' });
 }
 // A browser that allows it gives us a handle to the project's own file, so Save can write to it again.
 // Brave turns this off unless the person changes a setting; there, saving downloads a new file each time.
@@ -131,6 +132,7 @@ async function loadProject(file) {
     layers.push(l);
   }
   startDoc(String(p.name), num(p.w, 1, MAX_SIDE, 1), num(p.h, 1, MAX_SIDE, 1), layers); doc.dpi = p.dpi || null; doc.up = num(p.up, 1, 100, 1); doc.activeId = layers[p.active]?.id ?? doc.activeId;
+  for (const s of (Array.isArray(p.saved) ? p.saved : []).slice(0, 200)) if (String(s?.data).startsWith('data:image/png;base64,') && Array.isArray(s.m) && s.m.length === 6 && s.m.every(Number.isFinite)) doc.saved.push({ id: nextId++, name: String(s.name).slice(0, 40), blob: await dataBlob(s.data), m: new DOMMatrix(s.m) });
   const handle = handles.get(file); if (handle) projectFile = { handle, time: file.lastModified };
   changed(); keepOriginal();
 }

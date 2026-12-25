@@ -25,7 +25,7 @@ function newLayer(name, canvas, x = 0, y = 0) {
 const history = { past: [], future: [], budget: 1.2e9 };
 const layerCanvases = l => [l.canvas, l.mask, l.adjMask].filter(Boolean);
 function snapshot() {
-  return { w: doc.w, h: doc.h, dpi: doc.dpi, up: doc.up, activeId: doc.activeId, sel: doc.sel, layers: doc.layers.map(l => ({ ...l, adj: { ...l.adj }, _cache: null })) };
+  return { w: doc.w, h: doc.h, dpi: doc.dpi, up: doc.up, activeId: doc.activeId, sel: doc.sel, saved: doc.saved, layers: doc.layers.map(l => ({ ...l, adj: { ...l.adj }, _cache: null })) };
 }
 function restore(s) {
   const caches = new Map(doc.layers.map(l => [l.id, l._cache]));
@@ -291,6 +291,7 @@ function addMask() {
 
 /* ---------- whole image ---------- */
 function cropLayers(r, dpi) {
+    moveSaved(new DOMMatrix().translate(-r.x, -r.y));
     for (const l of doc.layers) {
       if (l.text) { l.x -= r.x; l.y -= r.y; continue; } // keep text whole so it stays editable
       const x0 = Math.max(r.x, l.x), y0 = Math.max(r.y, l.y), x1 = Math.min(r.x + r.w, l.x + l.canvas.width), y1 = Math.min(r.y + r.h, l.y + l.canvas.height), ox = l.x - x0, oy = l.y - y0;
@@ -303,6 +304,7 @@ function cropTo(r, dpi) { act('Crop', () => cropLayers(r, dpi)); fitView(); }
 function straightenTo(r, dpi, angle) {
   act('Straighten', () => {
     const a = angle * Math.PI / 180, mx = doc.w / 2, my = doc.h / 2;
+    moveSaved(new DOMMatrix().translate(mx - r.x, my - r.y).rotate(angle).translate(-mx, -my));
     for (const l of doc.layers) { const { x, y } = l; l.text = null; remap(l, r.w, r.h, (g, c) => { g.translate(mx - r.x, my - r.y); g.rotate(a); g.translate(x - mx, y - my); g.drawImage(c, 0, 0); }); l.x = l.y = 0; }
     doc.sel = null; doc.w = r.w; doc.h = r.h; if (dpi) doc.dpi = dpi;
   });
@@ -310,7 +312,7 @@ function straightenTo(r, dpi, angle) {
 }
 function resizeLayers(w, h, dpi, crisp) {
     if (w !== doc.w || h !== doc.h) {
-      const sx = w / doc.w, sy = h / doc.h;
+      const sx = w / doc.w, sy = h / doc.h; moveSaved(new DOMMatrix().scale(sx, sy));
       for (const l of doc.layers) {
         const x = Math.round(l.x * sx), y = Math.round(l.y * sy), nw = Math.max(1, Math.round((l.x + l.canvas.width) * sx) - x), nh = Math.max(1, Math.round((l.y + l.canvas.height) * sy) - y);
         if (!(canRescaleText(l) && Math.abs(sx / sy - 1) < .01 && rescaleText(l, sy))) { const big = isLarger(l.canvas, nw, nh) && enlarge(l.canvas, nw, nh, crisp); l.text = null; remap(l, nw, nh, (g, c) => g.drawImage(c, 0, 0, nw, nh)); if (big) l.canvas = big; } l.x = x; l.y = y;
@@ -333,6 +335,7 @@ function rotate90(cw) {
     const W = doc.w, H = doc.h, turn = (g, c) => { if (cw) { g.translate(c.height, 0); g.rotate(Math.PI / 2); } else { g.translate(0, c.width); g.rotate(-Math.PI / 2); } g.drawImage(c, 0, 0); };
     for (const l of doc.layers) { const w = l.canvas.width, h = l.canvas.height, x = l.x, y = l.y; l.text = null; remap(l, h, w, turn); l.x = cw ? H - (y + h) : y; l.y = cw ? x : W - (x + w); }
     if (doc.sel) doc.sel = redrawn(doc.sel, H, W, turn);
+    moveSaved(new DOMMatrix(cw ? [0, 1, -1, 0, H, 0] : [0, -1, 1, 0, 0, W]));
     doc.w = H; doc.h = W;
   });
   fitView();
@@ -342,5 +345,6 @@ function flip(horizontal) {
   act(horizontal ? 'Flip horizontal' : 'Flip vertical', () => {
     for (const l of doc.layers) { const w = l.canvas.width, h = l.canvas.height; l.text = null; remap(l, w, h, f); if (horizontal) l.x = doc.w - (l.x + w); else l.y = doc.h - (l.y + h); }
     if (doc.sel) doc.sel = redrawn(doc.sel, doc.w, doc.h, f);
+    moveSaved(new DOMMatrix(horizontal ? [-1, 0, 0, 1, doc.w, 0] : [1, 0, 0, -1, 0, doc.h]));
   });
 }

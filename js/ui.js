@@ -252,7 +252,7 @@ function changed() {
   $('[data-do=undo]').disabled = !h.past.length; $('[data-do=redo]').disabled = !h.future.length;
   $('[data-do=undo]').title = h.past.length ? `Undo ${h.past.at(-1).label} (⌘Z)` : 'Undo'; $('[data-do=redo]').title = h.future.length ? `Redo ${h.future.at(-1).label} (⇧⌘Z)` : 'Redo';
   $('#info').textContent = `${fileName}   ${doc.w} × ${doc.h} px` + (doc.dpi ? `   ${+(doc.w / doc.dpi).toFixed(2)} × ${+(doc.h / doc.dpi).toFixed(2)} in` : '');
-  $('#selbar').hidden = !doc.sel; syncLayers(); syncAdjust(); syncOptions(); invalidate();
+  $('#selbar').hidden = !doc.sel; syncLayers(); syncSaved(); syncAdjust(); syncOptions(); invalidate();
 }
 
 /* ---------- dialogs ---------- */
@@ -372,7 +372,7 @@ const DO = {
   open: () => chooseFiles(false), new: newProject, blank: newDialog, project: () => saveProject(), projectcopy: () => saveProject(true), undo, redo, resize: resizeDialog, export: exportDialog,
   rotl: () => rotate90(false), rotr: () => rotate90(true), fliph: () => flip(true), flipv: () => flip(false),
   zoomin: () => zoomTo(view.zoom * 1.25), zoomout: () => zoomTo(view.zoom / 1.25), zoom100: () => zoomTo(1), fit: fitView,
-  fill: () => fillSelected(brush.color), erase: () => (!doc.sel && curRadial() ? removeRadial() : deleteSelected()), tolayer: layerFromSelection, cropsel: () => { const b = maskBounds(doc.sel); if (b) cropTo(b); },
+  savesel: saveSelection, fill: () => fillSelected(brush.color), erase: () => (!doc.sel && curRadial() ? removeRadial() : deleteSelected()), tolayer: layerFromSelection, cropsel: () => { const b = maskBounds(doc.sel); if (b) cropTo(b); },
   invert: () => modifySelection('Invert selection', inverted), grow: () => modifySelection('Grow selection', s => grown(s, edgePx())), shrink: () => modifySelection('Shrink selection', s => inverted(grown(inverted(s), edgePx()))), feather: () => modifySelection('Soften selection', s => feathered(s, edgePx())),
   deselect: () => { if (doc.sel) act('Deselect', () => { doc.sel = null; }); else if (curRadial()) pickRadial(null); }, selectall: () => act('Select all', () => { doc.sel = shapeCanvas(g => g.fillRect(0, 0, doc.w, doc.h)); }),
   resetadj: () => { const l = active(); if (l && !isNeutral(shownAdj(l))) { editAdj({ ...ADJ_DEFAULT }); commitAdj('Reset adjustments'); } }, resetlevels: () => { if (active()) { editAdj({ black: 0, mid: .5, white: 1 }); commitAdj('Reset levels'); } }, auto: autoLevels,

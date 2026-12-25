@@ -38,7 +38,7 @@
   <div id="selbar" role="toolbar" aria-label="Selection">
     <button data-do="fill">Fill with color</button><button data-do="erase" title="Delete">Erase</button><button data-do="tolayer" title="⌘J">Copy to layer</button><button data-do="cropsel">Crop to it</button>
     <i class="sep"></i><button data-do="invert">Invert</button><label>Edge <input id="edge" type="number" min="1" max="200" value="2"> px</label><button data-do="grow">Grow</button><button data-do="shrink">Shrink</button><button data-do="feather">Soften</button>
-    <i class="sep"></i><button data-do="deselect" title="Esc">Deselect</button>
+    <i class="sep"></i><button data-do="savesel" title="Keep this selection in the project to use again">Save…</button><button data-do="deselect" title="Esc">Deselect</button>
   </div>
   <div id="zoombar"><button data-do="zoomout" class="icon" aria-label="Zoom out">−</button><button data-do="zoom100" id="zoom" title="Actual size">100%</button><button data-do="zoomin" class="icon" aria-label="Zoom in">+</button><button data-do="fit" title="⌘0">Fit</button><i class="sep"></i><button id="before" title="Hold to see the original (or hold the \ key)">Before</button></div>
   <div id="badge">Original</div>
@@ -56,6 +56,7 @@
     <h2>Layers<button data-do="background" class="link" title="Put white behind the whole picture. Change its color with the Fill tool.">Add white background</button></h2>
     <div class="row"><select id="blend" aria-label="Blend mode"></select><label>Opacity <input id="opacity" type="range" min="0" max="100"><output id="opval"></output></label></div>
     <ul id="list"></ul>
+    <div id="saved" hidden><h3>Saved selections</h3><div id="savedlist"></div></div>
     <div class="row foot">
       <button data-do="addlayer" class="icon" data-icon="plus" aria-label="New empty layer" title="New empty layer"></button>
       <button data-do="addimage" class="icon" data-icon="image" aria-label="Add image as layer" title="Add image as layer"></button>
@@ -78,6 +79,7 @@
 <script src="js/retouch.js"></script>
 <script src="js/text.js"></script>
 <script src="js/radial.js"></script>
+<script src="js/saved.js"></script>
 <script src="js/colors.js"></script>
 <script src="js/io.js"></script>
 <script src="js/ui.js"></script>
