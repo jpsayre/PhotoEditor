@@ -20,7 +20,7 @@ let toastTimer;
 function toast(msg, ms = 3200) { const t = $('#toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('show'), ms); }
 
 /* ---------- tools ---------- */
-const TOOLS = [['move', 'Move and scale layer', 'v'], ['hand', 'Pan (or hold Space)', 'h'], null, ['marker', 'Marker', 'b'], ['eraser', 'Eraser', 'e'], ['fill', 'Fill an area with color (paint bucket)', 'g'], ['eyedropper', 'Pick a color', 'i'], ['text', 'Text', 't'], null, ['heal', 'Healing brush: paint over blemishes', 'j'], ['clone', 'Clone stamp: copy from another spot', 'k'], ['dodge', 'Lighten or darken by painting (dodge and burn)', 'd'], ['radial', 'Radial filter: darken or adjust around a circle', 'o'], ['redeye', 'Remove red-eye', 'r'], null, ['shape', 'Select a shape: rectangle, square, ellipse or circle', 'm'], ['lasso', 'Lasso: select freehand', 'l'], ['selbrush', 'Paint a selection', 's'], ['wand', 'Magic wand: select similar colors', 'w'], null, ['crop', 'Crop and straighten', 'c']];
+const TOOLS = [['move', 'Move and scale layer', 'v'], ['hand', 'Pan (or hold Space)', 'h'], null, ['marker', 'Marker', 'b'], ['eraser', 'Eraser', 'e'], ['fill', 'Fill an area with color (paint bucket)', 'g'], ['eyedropper', 'Pick a color', 'i'], ['text', 'Text', 't'], null, ['heal', 'Healing brush: paint over blemishes', 'j'], ['clone', 'Clone stamp: copy from another spot', 'k'], ['dodge', 'Lighten or darken by painting (dodge and burn)', 'd'], ['radial', 'Gradient: pick out an area with a soft fade, radial or linear', 'o'], ['redeye', 'Remove red-eye', 'r'], null, ['shape', 'Select a shape: rectangle, square, ellipse or circle', 'm'], ['lasso', 'Lasso: select freehand', 'l'], ['selbrush', 'Paint a selection', 's'], ['wand', 'Magic wand: select similar colors', 'w'], null, ['crop', 'Crop and straighten', 'c']];
 for (const t of TOOLS) $('#tools').append(t ? el('button', { className: 'icon', title: `${t[1]} (${t[2].toUpperCase()})`, 'aria-label': t[1], onclick: () => setTool(t[0]), 'data-tool': t[0] }, icon(t[0])) : el('hr'));
 function syncTools() { document.querySelectorAll('[data-tool]').forEach(b => b.setAttribute('aria-pressed', b.dataset.tool === tool)); }
 
@@ -74,12 +74,16 @@ function syncOptions(light) {
       segment([['left', 'Left'], ['center', 'Center'], ['right', 'Right']], t.align, v => setText({ align: v })), hint('Click the photo to type, or click text to edit it. Esc when done.'));
   }
   else if (tool === 'radial') {
-    const r = curRadial(), done = (n, name) => { n.addEventListener('change', () => commitAdj(name)); return n; };
-    add(segment([[true, 'Circle'], [false, 'Ellipse']], r ? r.round : opts.radRound, v => { opts.radRound = v; if (r) { const m = Math.sqrt(r.rx * r.ry); editRadial(v ? { round: true, rx: m, ry: m } : { round: false }); commitAdj('Circle shape'); } }),
-      segment([[true, 'Outside'], [false, 'Inside']], r ? r.out : opts.radOut, v => { opts.radOut = v; if (r) { editRadial({ out: v }); commitAdj(v ? 'Affect outside' : 'Affect inside'); } }));
-    if (r) add(done(rangeOpt('Brightness', -100, 100, Math.round(r.adj.exposure * 100), '', v => editAdj({ exposure: v / 100 })), 'Circle brightness'));
-    add(done(rangeOpt('Fade', 0, 300, Math.round((r ? r.fade * 100 : opts.radFade)), '%', v => { opts.radFade = v; if (r) editRadial({ fade: v / 100 }); }, 1.5), 'Circle fade'));
-    if (r) add(el('button', { textContent: 'Remove', title: 'Delete', onclick: removeRadial })); else add(hint('Drag on the photo to draw a circle'));
+    const r = curRadial(), done = (n, name) => { n.addEventListener('change', () => commitAdj(name)); return n; }, linear = r ? !!r.linear : opts.radLinear;
+    add(segment([[false, 'Radial'], [true, 'Linear']], linear, v => { opts.radLinear = v; if (r && v !== linear) pickRadial(null); }));
+    if (!linear) {
+      add(segment([[true, 'Circle'], [false, 'Ellipse']], r ? r.round : opts.radRound, v => { opts.radRound = v; if (r) { const m = Math.sqrt(r.rx * r.ry); editRadial(v ? { round: true, rx: m, ry: m } : { round: false }); commitAdj('Gradient shape'); } }),
+        segment([[true, 'Outside'], [false, 'Inside']], r ? r.out : opts.radOut, v => { opts.radOut = v; if (r) { editRadial({ out: v }); commitAdj(v ? 'Affect outside' : 'Affect inside'); } }),
+        done(rangeOpt('Fade', 0, 300, Math.round((r ? r.fade * 100 : opts.radFade)), '%', v => { opts.radFade = v; if (r) editRadial({ fade: v / 100 }); }, 1.5), 'Gradient fade'));
+    } else if (r) add(el('button', { textContent: 'Reverse', title: 'Affect the other end instead', onclick: () => { editRadial({ out: !r.out }); commitAdj('Reverse gradient'); } }));
+    if (!r) return add(hint(linear ? 'Drag across the photo: full effect where you start, none where you let go' : 'Drag out from the middle of a subject'));
+    const show = check('Show area', 'radShow'); show.addEventListener('change', refreshOver);
+    add(el('button', { textContent: 'Turn into selection', title: 'For fill, erase, masks and copying', onclick: gradientToSelection }), el('button', { textContent: 'Remove', title: 'Delete', onclick: removeRadial }), isNeutral(r.adj) ? hint('Red shows the area. Now move any slider.') : show);
   }
   else if (tool === 'neutral') add(hint('Click something that should be white or gray'));
   else if (tool === 'move') add(hint('Drag to move the layer. Drag a corner to scale it; hold Shift to stretch.'));
@@ -126,14 +130,14 @@ function enterScope(l) {
 }
 function editAdj(patch) {
   const l = active(); if (!l) return;
-  commitText(); const r = curRadial(); if (r) { editRadial({ adj: { ...r.adj, ...patch } }); return syncAdjust(); }
+  commitText(); const r = curRadial(); if (r) { radialTuning = true; editRadial({ adj: { ...r.adj, ...patch } }); return syncAdjust(); }
   if (!inScope(l) && isNeutral({ ...ADJ_DEFAULT, ...patch })) return syncAdjust(); // already zero here
   if (!adjBefore) adjBefore = snapshot();
   enterScope(l);
   Object.assign(l.adj, patch); invalidate(); syncAdjust();
 }
 function commitAdj(label) {
-  if (!adjBefore) return; const b = adjBefore, l = active(); adjBefore = null;
+  radialTuning = false; if (!adjBefore) return; const b = adjBefore, l = active(); adjBefore = null;
   if (l && isNeutral(l.adj)) l.adjMask = null;
   pushState(label, b);
 }
@@ -188,7 +192,7 @@ function syncAdjust() {
   document.querySelectorAll('[data-range]').forEach((b, i) => { b.setAttribute('aria-pressed', i === range); b.classList.toggle('used', !!(a[`mixH${i}`] || a[`mixS${i}`] || a[`mixL${i}`])); });
   $('[data-do=resetlevels]').disabled = a.black === 0 && a.mid === .5 && a.white === 1;
   const sc = $('#scope'); sc.replaceChildren();
-  const r = curRadial(); if (r) sc.append(segment([[true, r.out ? 'Outside circle' : 'Inside circle'], [false, 'Whole layer']], true, v => { if (!v) pickRadial(null); }));
+  const r = curRadial(); if (r) sc.append(segment([[true, 'Gradient'], [false, 'Whole layer']], true, v => { if (!v) pickRadial(null); }));
   else if (l && (doc.sel || l.adjMask)) sc.append(segment([[true, doc.sel ? 'Selected area' : 'Last selected area'], [false, 'Whole layer']], wantsArea(l), v => { scopeOn.area = v; syncAdjust(); }));
   queueHist();
 }

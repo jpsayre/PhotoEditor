@@ -126,7 +126,7 @@ async function loadProject(file) {
     const l = newLayer(String(q.name), await dec(q.canvas), num(q.x, -1e5, 1e5, 0), num(q.y, -1e5, 1e5, 0));
     l.backdrop = !!q.backdrop; l.visible = !!q.visible; l.opacity = num(q.opacity, 0, 1, 1); l.blend = BLENDS.some(b => b[0] === q.blend) ? q.blend : 'source-over'; l.mask = await dec(q.mask); l.adjMask = await dec(q.adjMask);
     for (const k in ADJ_DEFAULT) l.adj[k] = num(q.adj?.[k], -1, 1, ADJ_DEFAULT[k]);
-    for (const r of (Array.isArray(q.radials) ? q.radials : []).slice(0, 50)) l.radials.push({ id: nextId++, x: num(r?.x, -1e5, 1e5, 0), y: num(r?.y, -1e5, 1e5, 0), rx: num(r?.rx, 3, 1e5, 100), ry: num(r?.ry, 3, 1e5, 100), a: num(r?.a, -7, 7, 0), fade: num(r?.fade, 0, 5, .8), round: !!r?.round, out: !!r?.out, adj: Object.fromEntries(Object.keys(ADJ_DEFAULT).map(k => [k, num(r?.adj?.[k], -1, 1, ADJ_DEFAULT[k])])) });
+    for (const r of (Array.isArray(q.radials) ? q.radials : []).slice(0, 50)) l.radials.push({ id: nextId++, x: num(r?.x, -1e5, 1e5, 0), y: num(r?.y, -1e5, 1e5, 0), rx: num(r?.rx, 3, 1e5, 100), ry: num(r?.ry, 3, 1e5, 100), a: num(r?.a, -7, 7, 0), fade: num(r?.fade, 0, 5, .8), round: !!r?.round, out: !!r?.out, ...(r?.linear ? { linear: true } : {}), adj: Object.fromEntries(Object.keys(ADJ_DEFAULT).map(k => [k, num(r?.adj?.[k], -1, 1, ADJ_DEFAULT[k])])) });
     const t = q.text; if (t && typeof t.str === 'string') l.text = { str: t.str.slice(0, 5000), font: FONTS.includes(t.font) ? t.font : FONTS[0], size: num(t.size, 2, 4000, 48), color: /^#[0-9a-f]{6}$/i.test(t.color) ? t.color : '#000000', bold: !!t.bold, italic: !!t.italic, align: ['left', 'center', 'right'].includes(t.align) ? t.align : 'left', auto: !!t.auto };
     layers.push(l);
   }

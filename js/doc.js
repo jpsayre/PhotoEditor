@@ -65,7 +65,7 @@ function act(label, fn) { commitText(); const before = snapshot(); try { if (fn(
 
 /* ---------- layer pixels ---------- */
 const isPlain = l => isNeutral(l.adj) && l.radials.every(r => isNeutral(r.adj));
-/** Layer image with its slider adjustments applied, then each circle's (cached). Pass a circle's id to stop before it. */
+/** Layer image with its slider adjustments applied, then each gradient's (cached). Pass a gradient's id to stop before it. */
 function adjusted(l, until) {
   if (isPlain(l)) return l.canvas;
   const c = l._cache ??= {}; for (const k in c) if (k !== 'base' && !l.radials.some(r => r.id === +k)) delete c[k];
@@ -73,10 +73,10 @@ function adjusted(l, until) {
   for (const r of l.radials) { if (r.id === until) break; out = adjustStage(c, r.id, out, r.adj, r); }
   return out;
 }
-/** Adjust a picture everywhere, or only where a mask canvas or circle says. */
+/** Adjust a picture everywhere, or only where a mask canvas or gradient says. */
 function adjustStage(c, name, src, adj, area) {
   if (isNeutral(adj)) { delete c[name]; return src; }
-  const look = JSON.stringify(adj), round = area && !area.getContext, where = round ? [area.x, area.y, area.rx, area.ry, area.a, area.fade, area.out].join() : area;
+  const look = JSON.stringify(adj), round = area && !area.getContext, where = round ? [area.x, area.y, area.rx, area.ry, area.a, area.fade, area.out, area.linear].join() : area;
   const k = c[name], same = k && k.src === src && k.ver === src._v && k.look === look; if (same && k.where === where) return k.out;
   const raw = (same && k.raw) || Adjuster.get('main').render(src, adj), keep = round && !!drag?.radial; let out = raw;
   if (area) {
@@ -89,10 +89,10 @@ function adjustStage(c, name, src, adj, area) {
   c[name] = { look, src, ver: src._v, where, out, raw: keep ? raw : null };
   return out;
 }
-/** Make slider changes permanent in the layer's pixels. Circles are included unless keepCircles. */
-function bake(l, keepCircles) {
-  if (keepCircles ? isNeutral(l.adj) : isPlain(l)) return false;
-  l.text = null; l.canvas = copyOf(adjusted(l, keepCircles ? l.radials[0]?.id : undefined)); l.adj = { ...ADJ_DEFAULT }; l.adjMask = null; l._cache = null; if (!keepCircles) l.radials = []; return true;
+/** Make slider changes permanent in the layer's pixels. Gradients are included unless keepGradients. */
+function bake(l, keepGradients) {
+  if (keepGradients ? isNeutral(l.adj) : isPlain(l)) return false;
+  l.text = null; l.canvas = copyOf(adjusted(l, keepGradients ? l.radials[0]?.id : undefined)); l.adj = { ...ADJ_DEFAULT }; l.adjMask = null; l._cache = null; if (!keepGradients) l.radials = []; return true;
 }
 function finalPixels(l) {
   const c = copyOf(adjusted(l));

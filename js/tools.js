@@ -2,7 +2,7 @@
 
 let tool = 'marker', drag = null, crop = null, spaceDown = false, lastEnd = null;
 const brush = { marker: { size: 60, hard: 100, opacity: 100 }, eraser: { size: 60, hard: 100, opacity: 100 }, selbrush: { size: 60 }, clone: { size: 80, hard: 50, opacity: 100 }, heal: { size: 50, hard: 80, opacity: 100 }, dodge: { size: 200, hard: 0, opacity: 40 }, redeye: { size: 50 }, color: '#ffffff' };
-const opts = { mode: 'new', tolerance: 20, contiguous: true, allLayers: true, burn: false, preview: true, radRound: true, radOut: true, radFade: 80, shape: 'rect' };
+const opts = { mode: 'new', tolerance: 20, contiguous: true, allLayers: true, burn: false, preview: true, radLinear: false, radRound: true, radOut: true, radFade: 80, radShow: false, shape: 'rect' };
 const RETOUCH = ['clone', 'heal', 'dodge'];
 const isBrush = t => ['marker', 'eraser', 'selbrush', 'redeye', ...RETOUCH].includes(t);
 const brushSize = () => brush[tool]?.size ?? 0;
@@ -266,7 +266,7 @@ function setCursor() {
   let c = 'crosshair'; if (panning()) c = drag?.pan ? 'grabbing' : 'grab';
   else if (isBrush(tool)) c = 'none';
   else if (tool === 'text') c = 'text';
-  else if (tool === 'radial') { const h = pointer && doc && hitRadial(pointer); c = !h ? 'crosshair' : h.part === 'x' ? 'ew-resize' : h.part === 'y' ? 'ns-resize' : h.part === 'fade' ? 'nwse-resize' : 'move'; }
+  else if (tool === 'radial') { const h = pointer && doc && hitRadial(pointer); c = !h ? 'crosshair' : h.part === 'x' ? 'ew-resize' : h.part === 'y' ? 'ns-resize' : h.part === 'fade' ? 'nwse-resize' : h.part === 'start' || h.part === 'end' ? 'grab' : 'move'; }
   else if (tool === 'move' || tool === 'crop' || tool === 'shape') { let h = pointer && doc && hitHandle(pointer); if (tool === 'shape' && h === 'in' && opts.mode !== 'new') h = null; c = !h ? ({ move: 'move', crop: 'default' }[tool] || 'crosshair') : h === 'in' ? 'move' : ({ nw: 'nwse', se: 'nwse', ne: 'nesw', sw: 'nesw', n: 'ns', s: 'ns', e: 'ew', w: 'ew' })[h] + '-resize'; }
   overC.style.cursor = c;
 }

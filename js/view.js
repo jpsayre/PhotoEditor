@@ -41,10 +41,23 @@ function drawView() {
   g.imageSmoothingEnabled = view.zoom < 2; g.imageSmoothingQuality = 'medium'; g.drawImage(comp, x, y, w, h);
   g.restore();
 }
+/** Is much of this selection partly selected, like a gradient? (checked once, on a small copy) */
+function isSoft(sel) {
+  if (sel._soft !== undefined) return sel._soft; const k = Math.min(1, 200 / Math.max(sel.width, sel.height)), c = redrawn(sel, sel.width * k, sel.height * k, g => { g.scale(k, k); g.drawImage(sel, 0, 0); }), d = cx(c).getImageData(0, 0, c.width, c.height).data;
+  let n = 0; for (let i = 3; i < d.length; i += 4) if (d[i] > 25 && d[i] < 230) n++; return sel._soft = n > d.length / 4 * .03;
+}
+/** Outline a soft selection where it's half selected; otherwise the whole fade would fill with stripes. */
+function softEdge() {
+  const w = Math.max(1, Math.round(view.w)), h = Math.max(1, Math.round(view.h)), s = mk(w, h), g = cx(s); g.drawImage(doc.sel, view.x, view.y, doc.w * view.zoom, doc.h * view.zoom);
+  const img = g.getImageData(0, 0, w, h), a = img.data, on = (x, y) => x >= 0 && y >= 0 && x < w && y < h && a[(y * w + x) * 4 + 3] > 127, out = new ImageData(w, h), o = new Uint32Array(out.data.buffer);
+  for (let y = 0, i = 0; y < h; y++) for (let x = 0; x < w; x++, i++) if (a[i * 4 + 3] > 127 && !(on(x - 1, y) && on(x + 1, y) && on(x, y - 1) && on(x, y + 1))) o[i] = 0xff000000;
+  g.putImageData(out, 0, 0); return redrawn(s, viewC.width, viewC.height, q => { q.imageSmoothingEnabled = false; q.drawImage(s, 0, 0, viewC.width, viewC.height); });
+}
 function selectionEdge() {
   const key = [view.zoom, view.x, view.y, viewC.width, viewC.height].join();
   if (edge && edge.key === key && edge.sel === doc.sel) return edge.c;
   const k = view.dpr, W = viewC.width, H = viewC.height;
+  if (isSoft(doc.sel)) { const c = softEdge(); edge = { key, sel: doc.sel, c }; return c; }
   const s = mk(W, H), g = cx(s); g.imageSmoothingEnabled = view.zoom < 2; g.drawImage(doc.sel, view.x * k, view.y * k, doc.w * view.zoom * k, doc.h * view.zoom * k);
   const inner = copyOf(s), i = cx(inner); i.globalCompositeOperation = 'destination-in';
   for (const [dx, dy] of [[k, 0], [-k, 0], [0, k], [0, -k]]) i.drawImage(s, dx, dy);
@@ -66,7 +79,7 @@ function drawOver() {
     const p = g.createPattern(antTile, 'repeat'); p.setTransform(new DOMMatrix([k, 0, 0, k, antPhase * k, 0])); g.fillStyle = p; g.fillRect(0, 0, overC.width, overC.height); g.globalCompositeOperation = 'source-over';
   }
   // The outline above recolors whatever is already on this canvas, so these go in afterwards, underneath it.
-  g.globalCompositeOperation = 'destination-over'; drawClonePreview(g);
+  g.globalCompositeOperation = 'destination-over'; drawClonePreview(g); drawTint(g);
   if (stroke && isOverlay(stroke)) { g.globalAlpha = .4; g.drawImage(strokeRaw, view.x * k, view.y * k, doc.w * view.zoom * k, doc.h * view.zoom * k); g.globalAlpha = 1; }
   g.globalCompositeOperation = 'source-over';
   g.setTransform(k, 0, 0, k, 0, 0);
