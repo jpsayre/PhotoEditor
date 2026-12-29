@@ -267,10 +267,20 @@ const ask = (t, msg, ok) => dialog(t, [el('p', { textContent: msg })], ok);
 const field = (label, ...n) => el('div', { className: 'f' }, el('span', { textContent: label }), el('div', {}, ...n));
 const num = (value, label, props = {}) => el('input', { type: 'number', min: 1, max: MAX_SIDE, value, 'aria-label': label, ...props });
 const validSize = (w, h) => { if (w >= 1 && h >= 1 && w <= MAX_SIDE && h <= MAX_SIDE && w * h <= MAX_PIXELS) return true; toast(`Choose a size up to ${MAX_SIDE} px per side and 100 megapixels`); return false; };
+const blankSet = { unit: 'px', w: 2000, h: 1500, dpi: 300, bg: 'white' }; // what was used last time
+try { const b = JSON.parse(localStorage.getItem('blankCanvas')); if (b && ['px', 'in'].includes(b.unit) && [b.w, b.h, b.dpi].every(v => v > 0) && ['white', 'clear'].includes(b.bg)) Object.assign(blankSet, b); } catch { /* start with the defaults */ }
 async function newDialog() {
-  const w = num(2000, 'Width'), h = num(1500, 'Height'), bg = el('select', {}, el('option', { value: 'white', textContent: 'White' }), el('option', { value: 'clear', textContent: 'Transparent' }));
-  if (!(await dialog('Blank canvas', [field('Size', w, '×', h, 'px'), field('Background', bg)], 'Create', () => validSize(+w.value, +h.value)))) return;
-  if (!(await okToReplace())) return; const c = mk(+w.value, +h.value); if (bg.value === 'white') { const g = cx(c); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); } startDoc('untitled', c.width, c.height, [newLayer('Background', c)]);
+  const w = num(blankSet.w, 'Width', { step: 'any', min: .01 }), h = num(blankSet.h, 'Height', { step: 'any', min: .01 }), res = num(blankSet.dpi, 'DPI', { max: 1200 }), note = el('p');
+  const unit = el('select', { 'aria-label': 'Units' }, el('option', { value: 'in', textContent: 'inches' }), el('option', { value: 'px', textContent: 'pixels' })), bg = el('select', { 'aria-label': 'Background' }, el('option', { value: 'white', textContent: 'White' }), el('option', { value: 'clear', textContent: 'Transparent' }));
+  unit.className = 'unit'; unit.value = blankSet.unit; bg.value = blankSet.bg; const dpiRow = field('DPI', res, '300 is best for prints');
+  const inches = () => unit.value === 'in', dpi = () => Math.max(1, Math.min(1200, +res.value || 300)), size = () => [w, h].map(i => Math.round(i.value * (inches() ? dpi() : 1)));
+  const update = () => { const [a, b] = size(); dpiRow.hidden = note.hidden = !inches(); note.textContent = a >= 1 && b >= 1 ? `Makes a canvas of ${a} × ${b} pixels.` : 'Enter a width and height'; };
+  unit.onchange = () => { for (const i of [w, h]) if (+i.value > 0) i.value = inches() ? +(i.value / dpi()).toFixed(3) : Math.max(1, Math.round(i.value * dpi())); update(); };
+  w.oninput = h.oninput = res.oninput = update; update();
+  if (!(await dialog('Blank canvas', [field('Size', w, '×', h, unit), dpiRow, field('Background', bg), note], 'Create', () => validSize(...size())))) return;
+  if (!(await okToReplace())) return; const [W, H] = size(), c = mk(W, H); if (bg.value === 'white') { const g = cx(c); g.fillStyle = '#fff'; g.fillRect(0, 0, W, H); }
+  Object.assign(blankSet, { unit: unit.value, w: +w.value, h: +h.value, dpi: dpi(), bg: bg.value }); try { localStorage.setItem('blankCanvas', JSON.stringify(blankSet)); } catch { /* not remembered */ }
+  startDoc('untitled', W, H, [newLayer('Background', c)]); if (inches()) { doc.dpi = dpi(); changed(); }
 }
 /** The busiest spot inside r, so the comparison opens on something worth comparing. */
 function detailSpot(r, side) {

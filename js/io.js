@@ -35,11 +35,26 @@ function keepOriginal() { const k = Math.min(1, 4096 / Math.max(doc.w, doc.h)); 
 const okToReplace = async () => !doc || !dirty || await ask('Replace the current image?', 'Your edits to it haven\'t been exported since the last change and will be lost.', 'Replace');
 async function guarded(fn) { try { document.body.classList.add('busy'); await pause(); return await fn(); } catch (e) { console.error(e); toast(e.message, 7000); } finally { document.body.classList.remove('busy'); } }
 
+/** Several pictures arrived at once. iPhone photos can come with their original or other versions, so ask instead of stacking them all. */
+async function pickPictures(files) {
+  const seen = []; let bad = null, skipped = 0;
+  for (const f of files) { // one at a time, keeping only a small preview, so a pile of big photos doesn't fill the memory
+    try { const c = await decode(f), k = Math.min(1, 320 / Math.max(c.width, c.height)); seen.push({ f, w: c.width, h: c.height, t: redrawn(c, Math.max(1, c.width * k), Math.max(1, c.height * k), (g, o) => { g.imageSmoothingQuality = 'high'; g.drawImage(c, 0, 0, o.width, o.height); }) }); }
+    catch (e) { bad ??= e; skipped++; }
+  }
+  if (!seen.length) throw bad; if (skipped) toast(`Skipped ${skipped} file${skipped > 1 ? 's' : ''} that Brave can't read as a picture (such as HEIC or video)`, 7000);
+  if (seen.length === 1) return [seen[0].f];
+  document.body.classList.remove('busy'); let one = null; const d = $('#dlg'); d.classList.add('pics');
+  const all = await dialog(`${seen.length} pictures came in`, [el('p', { textContent: 'Click the one you want. iPhone photos sometimes arrive with their original or other crops.' }),
+    el('div', { className: 'piclist' }, ...seen.map(s => el('button', { title: `Use only ${s.f.name}`, onclick: () => { one = s.f; d.close(); } }, s.t, el('span', { textContent: s.f.name }), el('span', { className: 'dim', textContent: `${s.w} × ${s.h}` }))))], `Use all ${seen.length} as layers`);
+  d.classList.remove('pics'); return one ? [one] : all ? seen.map(s => s.f) : [];
+}
 async function openFiles(files, asLayers = false) {
-  files = [...files].filter(Boolean); if (!files.length || stroke || drag) return; commitText();
+  files = [...files].filter(Boolean); if (!files.length || stroke || drag || $('#dlg').open) return; commitText();
   const project = files.find(f => /\.photoproject$/i.test(f.name));
   if (!asLayers && !(await okToReplace())) return;
   if (project) { if (asLayers && !(await okToReplace())) return; return guarded(() => loadProject(project)); }
+  if (files.length > 1) { files = await guarded(() => pickPictures(files)); if (!files?.length) return; }
   await guarded(async () => {
     for (const f of files) {
       const c = await decode(f);
