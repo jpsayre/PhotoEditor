@@ -25,24 +25,16 @@ function drawClonePreview(g) {
   const p = toDoc(pointer), r = set.size / 2, dx = s.dx === null ? Math.round(s.x - p.x) : s.dx, dy = s.dx === null ? Math.round(s.y - p.y) : s.dy;
   const x0 = Math.max(0, ox, Math.floor(ox + (p.x - r) * sx)), y0 = Math.max(0, oy, Math.floor(oy + (p.y - r) * sy)), w = Math.min(viewC.width, Math.round(ox + doc.w * sx), Math.ceil(ox + (p.x + r) * sx)) - x0, h = Math.min(viewC.height, Math.round(oy + doc.h * sy), Math.ceil(oy + (p.y + r) * sy)) - y0;
   if (w <= 0 || h <= 0) return;
-  if (!previewC.length || previewC[0].width < w || previewC[0].height < h) for (let i = 0; i < 3; i++) previewC[i] = mk(Math.max(w, previewC[i]?.width || 0), Math.max(h, previewC[i]?.height || 0));
-  const [dab, layer, all] = previewC, start = c => { const q = cx(c); q.clearRect(0, 0, c.width, c.height); q.setTransform(sx, 0, 0, sy, ox - x0, oy - y0); q.imageSmoothingEnabled = view.zoom < 2; q.imageSmoothingQuality = 'medium'; return q; };
-  const d = start(dab);
+  if (!previewC.length || previewC[0].width < w || previewC[0].height < h || previewC[0]._cs !== space) for (let i = 0; i < 2; i++) previewC[i] = mk(Math.max(w, previewC[i]?.width || 0), Math.max(h, previewC[i]?.height || 0));
+  const [dab, all] = previewC, d = cx(dab); d.clearRect(0, 0, dab.width, dab.height); d.setTransform(sx, 0, 0, sy, ox - x0, oy - y0); d.imageSmoothingEnabled = view.zoom < 2; d.imageSmoothingQuality = 'medium';
   if (set.hard >= 98) d.fillStyle = '#fff';
-  else { d.fillStyle = d.createRadialGradient(p.x, p.y, r * set.hard / 100, p.x, p.y, r); for (let i = 0; i <= 16; i++) { const t = i / 16, v = 1 - t * t * (3 - 2 * t); d.fillStyle.addColorStop(t, `rgba(255,255,255,${1 - (1 - .55 * v) ** 5})`); } } // a click stamps five times
+  else { d.fillStyle = d.createRadialGradient(p.x, p.y, r * set.hard / 100, p.x, p.y, r); for (let i = 0; i <= 16; i++) { const t = i / 16, v = 1 - t * t * (3 - 2 * t); d.fillStyle.addColorStop(t, `rgba(255,255,255,${clickAlpha(v)})`); } }
   d.beginPath(); d.arc(p.x, p.y, r, 0, 7); d.fill();
   if (doc.sel) { d.globalCompositeOperation = 'destination-in'; d.drawImage(doc.sel, 0, 0); }
-  d.globalCompositeOperation = 'source-in'; d.drawImage(adjusted(l), l.x - dx, l.y - dy);
-  const a = start(all);
-  for (const q of doc.layers) {
-    if (!q.visible) continue; a.globalAlpha = q.opacity; a.globalCompositeOperation = q.blend;
-    if (q !== l && !q.mask) { a.drawImage(adjusted(q), q.x, q.y); continue; }
-    const t = start(layer); t.drawImage(adjusted(q), q.x, q.y);
-    if (q === l) { t.save(); t.setTransform(1, 0, 0, 1, 0, 0); t.globalAlpha = set.opacity / 100; t.drawImage(dab, 0, 0); t.restore(); }
-    if (q.mask) { t.globalCompositeOperation = 'destination-in'; t.drawImage(q.mask, q.x, q.y); }
-    a.save(); a.setTransform(1, 0, 0, 1, 0, 0); a.drawImage(layer, 0, 0); a.restore();
-  }
-  a.globalAlpha = 1; a.globalCompositeOperation = 'destination-over'; a.setTransform(1, 0, 0, 1, ox - x0, oy - y0); a.fillStyle = a.createPattern(checker, 'repeat'); a.fillRect(x0 - ox, y0 - oy, w, h);
+  d.globalCompositeOperation = 'source-in'; if (opts.sampleAll) d.drawImage(comp, -dx, -dy); else d.drawImage(adjusted(l), l.x - dx, l.y - dy);
+  const a = cx(all); a.clearRect(0, 0, all.width, all.height);
+  drawStack(a, doc.layers, w, h, sx, sy, ox - x0, oy - y0, q => q === l && (t => { t.globalAlpha = set.opacity / 100; t.drawImage(dab, 0, 0); t.globalAlpha = 1; }));
+  a.globalCompositeOperation = 'destination-over'; a.setTransform(1, 0, 0, 1, ox - x0, oy - y0); a.fillStyle = a.createPattern(checker, 'repeat'); a.fillRect(x0 - ox, y0 - oy, w, h);
   g.save(); g.setTransform(1, 0, 0, 1, 0, 0); g.beginPath(); g.ellipse(ox + p.x * sx, oy + p.y * sy, r * sx, r * sy, 0, 0, 7); g.clip(); g.drawImage(all, 0, 0, w, h, x0, y0, w, h); g.restore();
 }
 /** Editing pixels turns a text layer into an ordinary one. */
@@ -53,10 +45,13 @@ function patchLayer(label, l, r, draw) {
   const g = cx(c); g.save(); draw(g, x, y); g.restore(); c._v++; pushPatch(label, c, x, y, was, grab());
 }
 
+/** A new, empty layer has nothing to copy, so retouching on one takes its source from every layer. That keeps the photo itself untouched. */
+function sampleSource(l) { if (l.canvas._blank && !l.canvas._v && !opts.sampleAll) { opts.sampleAll = true; syncOptions(); toast('This layer is empty, so the brush now copies from all layers'); } }
 /**
  * Replace the painted area r with texture from elsewhere on the layer, shifting its colors
  * smoothly so they meet the surroundings. The matching runs on a small copy (160 px), so
  * the cost doesn't grow with the photo. Returns a canvas the size of r, or an error message.
+ * l only needs a canvas and its position, so it can also be a copy of the whole picture.
  */
 function healPatch(l, r, mask, manual) {
   if (r.w * r.h > HEAL_LIMIT) return 'That area is too big to heal in one go. Paint a smaller spot.';
@@ -115,7 +110,7 @@ function healPatch(l, r, mask, manual) {
 
 /** Turn a red pupil dark gray inside the brush circle, leaving skin alone. */
 function fixRedEye(p) {
-  const l = needLayer(); if (!l) return; if (l.text) return toast('Choose the photo layer first');
+  const l = needPixels(); if (!l) return; if (l.text) return toast('Choose the photo layer first');
   const rad = brush.redeye.size / 2, r = clipRect({ x: p.x - rad, y: p.y - rad, w: rad * 2, h: rad * 2 }); if (r.w < 1 || r.h < 1) return;
   const c = redrawn(l.canvas, r.w, r.h, g => g.drawImage(l.canvas, l.x - r.x, l.y - r.y)), img = cx(c).getImageData(0, 0, r.w, r.h), d = img.data; let hits = 0;
   const smooth = (a, b, v) => { const t = Math.max(0, Math.min(1, (v - a) / (b - a))); return t * t * (3 - 2 * t); };

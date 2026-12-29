@@ -6,12 +6,13 @@
 // Positions are in the layer's own pixels, so gradients travel with the layer.
 
 let radialId = null, radialTuning = false; // radialTuning: a slider is being dragged, so hide the tint
+let pinsAway = false; // after Deselect nothing is drawn on the photo; picking a gradient from the options bar, or drawing one, brings the pins back
 const radialOn = () => tool === 'radial' || (tool === 'neutral' && prevTool === 'radial');
 const curRadial = () => (doc && radialOn() && active()?.radials.find(r => r.id === radialId)) || null;
 const setRadial = (l, id, patch) => { l.radials = l.radials.map(r => (r.id === id ? { ...r, ...patch } : r)); };
 /** Change the chosen circle; commitAdj() then makes it one undo step. */
 function editRadial(patch) { const r = curRadial(); if (!r) return; adjBefore ??= snapshot(); setRadial(active(), r.id, patch); invalidate(); }
-function pickRadial(id) { radialId = id; syncOptions(); syncAdjust(); refreshOver(); }
+function pickRadial(id) { radialId = id; pinsAway = id === null; syncOptions(); syncAdjust(); refreshOver(); }
 function removeRadial() { const r = curRadial(), l = active(); if (!r) return; act('Remove gradient', () => { l.radials = l.radials.filter(q => q !== r); radialId = null; }); }
 
 /** Paint how strongly a gradient applies, as the alpha of an "r,g,b" color. g must be set up in the layer's pixels. */
@@ -33,7 +34,17 @@ function gradientToSelection() {
   const r = curRadial(), l = active(); if (!r) return;
   const c = mk(doc.w, doc.h); paintGradient(cx(c), { ...r, x: r.x + l.x, y: r.y + l.y }, doc.w, doc.h);
   if (!maskBounds(c)) return toast('That gradient doesn\'t cover any of the picture');
-  act('Gradient to selection', () => { doc.sel = c; if (isNeutral(r.adj)) l.radials = l.radials.filter(q => q !== r); radialId = null; }); // an unused gradient has done its job
+  act('Gradient to selection', () => { doc.sel = whiteOut(c); if (isNeutral(r.adj)) l.radials = l.radials.filter(q => q !== r); radialId = null; }); // an unused gradient has done its job
+}
+/** Turn the chosen gradient into the layer's mask, so the layer itself fades out along it. */
+function gradientToMask() {
+  const r = curRadial(), l = active(); if (!r) return;
+  act('Gradient to mask', () => {
+    ensureCovers(l); const now = l.radials.find(q => q.id === r.id), { width, height } = l.canvas, m = mk(width, height); paintGradient(cx(m), now, width, height); whiteOut(m);
+    if (l.mask) { const g = cx(m); g.globalCompositeOperation = 'destination-in'; g.drawImage(l.mask, 0, 0); } // keep what the old mask already hid
+    l.mask = m; l.maskOff = false; editMask = true; if (isNeutral(r.adj)) l.radials = l.radials.filter(q => q !== now); radialId = null; pinsAway = true;
+  });
+  toast('The layer now fades out along your gradient. Touch up the mask with the marker: black hides, white shows.', 6000);
 }
 /** Carry gradients through the same move, scale, turn or flip as the layer's pixels. */
 function mapRadials(l, draw) {
@@ -62,14 +73,14 @@ function radialHandles(l, r) {
 }
 /** What's under the pointer: a handle or the body of the chosen gradient, or another one's center. */
 function hitRadial(p) {
-  const l = active(), r = curRadial(); if (!l) return null;
+  const l = active(), r = curRadial(); if (!l || (pinsAway && !r)) return null;
   if (r) { const h = radialHandles(l, r).find(q => Math.hypot(q.x - p.x, q.y - p.y) <= 9); if (h) return { part: h.part, r }; }
   const other = l.radials.find(q => { const c = radialCenter(l, q); return q !== r && Math.hypot(c.x - p.x, c.y - p.y) <= 10; }); if (other) return { part: 'move', r: other };
   if (r) { const q = toRadial(l, r, toDoc(p)); if (r.linear ? q.x > 0 && q.x < r.rx && Math.abs(q.y) * view.zoom <= 9 : Math.hypot(q.x / r.rx, q.y / r.ry) <= 1) return { part: 'move', r }; }
   return null;
 }
 function drawRadials(g) {
-  const l = active(), cur = curRadial(); if (tool !== 'radial' || !l) return;
+  const l = active(), cur = curRadial(); if (tool !== 'radial' || !l || (pinsAway && !cur)) return;
   for (const r of l.radials) {
     const c = radialCenter(l, r), far = view.w + view.h, ring = f => { g.beginPath(); if (r.linear) for (const [x0, y0, x1, y1] of f === 1 ? [[0, -far, 0, far], [0, 0, r.rx, 0]] : [[r.rx, -far, r.rx, far]]) { const z = y => y / view.zoom, a = fromRadial(l, r, x0, z(y0)), b = fromRadial(l, r, x1, z(y1)); g.moveTo(a.x, a.y); g.lineTo(b.x, b.y); } else g.ellipse(c.x, c.y, r.rx * f * view.zoom, r.ry * f * view.zoom, r.a, 0, 7); };
     if (r === cur) for (const [f, dash] of [[1, []], [r.linear ? 2 : 1 + r.fade, [5, 5]]]) { ring(f); g.setLineDash([]); g.strokeStyle = 'rgba(0,0,0,.55)'; g.lineWidth = 2.5; g.stroke(); g.setLineDash(dash); g.strokeStyle = '#fff'; g.lineWidth = 1.25; g.stroke(); g.setLineDash([]); }
@@ -84,7 +95,7 @@ function drawTint(g) {
   g.translate(l.x, l.y); g.beginPath(); g.rect(0, 0, w, h); g.clip(); paintGradient(g, r, w, h, '255,45,45', .5); g.restore();
 }
 function radialDown(p, d) {
-  const l = needLayer(); if (!l) return; const hit = hitRadial(p); if (hit && hit.r.id !== radialId) pickRadial(hit.r.id);
+  const l = needPixels(); if (!l) return; const hit = hitRadial(p); if (hit && hit.r.id !== radialId) pickRadial(hit.r.id);
   drag = { radial: hit?.part || 'new', id: hit?.r.id, start: hit?.r, from: d, p, before: snapshot() };
 }
 /** Length and direction from one point to another; Shift snaps to 45° steps. */
@@ -94,7 +105,7 @@ function radialMove(p, d, shift) {
   if (!drag.moved && Math.hypot(p.x - drag.p.x, p.y - drag.p.y) < 3) return; drag.moved = true;
   if (drag.radial === 'new') {
     const linear = opts.radLinear, even = opts.radRound || shift, far = size(Math.hypot(d.x - from.x, d.y - from.y)); to = { rx: even ? far : size(d.x - from.x), ry: even ? far : size(d.y - from.y) }; if (linear) to = aimed(from, d, shift);
-    if (!drag.id) { drag.id = radialId = nextId++; doc.sel = null; l.radials = [...l.radials, { id: drag.id, x: from.x - l.x, y: from.y - l.y, a: 0, ...(linear ? { linear, round: false, fade: 0, out: false } : { round: opts.radRound, fade: opts.radFade / 100, out: opts.radOut }), adj: { ...ADJ_DEFAULT } }]; }
+    if (!drag.id) { drag.id = radialId = nextId++; pinsAway = false; doc.sel = null; l.radials = [...l.radials, { id: drag.id, x: from.x - l.x, y: from.y - l.y, a: 0, ...(linear ? { linear, round: false, fade: 0, out: false } : { round: opts.radRound, fade: opts.radFade / 100, out: opts.radOut }), adj: { ...ADJ_DEFAULT } }]; }
   } else if (drag.radial === 'move') to = { x: r.x + d.x - from.x, y: r.y + d.y - from.y };
   else if (r.linear) {
     const a = { x: l.x + r.x, y: l.y + r.y }, b = { x: a.x + Math.cos(r.a) * r.rx, y: a.y + Math.sin(r.a) * r.rx };

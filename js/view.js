@@ -3,6 +3,7 @@
 const $ = s => document.querySelector(s);
 const view = { zoom: 1, x: 0, y: 0, w: 0, h: 0, dpr: 1 };
 const stage = $('#stage'), viewC = $('#view'), overC = $('#over');
+for (const c of [viewC, overC]) c.getContext('2d', { colorSpace: 'display-p3' }); // show every color a wide-color screen can
 let need = { comp: null, view: false, over: false }, frameQueued = false, pointer = null, antPhase = 0, edge = null;
 
 function queue() { if (!frameQueued) { frameQueued = true; requestAnimationFrame(frame); } }
@@ -38,8 +39,17 @@ function drawView() {
   g.save(); if (tool === 'crop' && crop?.angle) { g.translate(x + w / 2, y + h / 2); g.rotate(crop.angle * Math.PI / 180); g.translate(-x - w / 2, -y - h / 2); }
   g.beginPath(); g.rect(x, y, w, h); g.clip();
   g.translate(x, y); g.fillStyle = g.createPattern(checker, 'repeat'); g.fillRect(0, 0, w, h); g.translate(-x, -y);
-  g.imageSmoothingEnabled = view.zoom < 2; g.imageSmoothingQuality = 'medium'; g.drawImage(comp, x, y, w, h);
+  g.imageSmoothingEnabled = view.zoom < 2; g.imageSmoothingQuality = 'medium';
+  if (viewingMask()) { g.fillStyle = '#000'; g.fillRect(x, y, w, h); g.drawImage(maskPicture(x, y, w / doc.w, h / doc.h), 0, 0); } else g.drawImage(comp, x, y, w, h);
   g.restore();
+}
+let maskView = false, maskC = null; // show the active layer's mask in black and white instead of the picture (Option-click its thumbnail)
+const viewingMask = () => maskView && !!active()?.mask && tool !== 'crop';
+function viewMask(on) { maskView = on; if (on) editMask = true; changed(); }
+/** The mask as it looks on screen, including a stroke still being painted. */
+function maskPicture(x, y, kx, ky) {
+  if (maskC?.width !== viewC.width || maskC.height !== viewC.height) maskC = mk(viewC.width, viewC.height); const q = cx(maskC), l = active(); q.clearRect(0, 0, maskC.width, maskC.height); q.setTransform(kx, 0, 0, ky, x, y);
+  q.imageSmoothingEnabled = view.zoom < 2; q.drawImage(l.mask, l.x, l.y); if (stroke?.target === 'mask') drawStroke(q); return maskC;
 }
 /** Is much of this selection partly selected, like a gradient? (checked once, on a small copy) */
 function isSoft(sel) {
@@ -68,10 +78,20 @@ function handleBox() {
   if (tool === 'crop' && crop) return { box: crop, handles: crop.ratio ? ['nw', 'ne', 'sw', 'se'] : ['nw', 'ne', 'sw', 'se', 'n', 's', 'e', 'w'] };
   if (tool === 'shape') { const b = drag?.adjust ? dragBox() : !drag && liveShape()?.box; return b ? { box: b, handles: isEven(drag?.adjust ? drag.type : liveShape().type) ? ['nw', 'ne', 'sw', 'se'] : ['nw', 'ne', 'sw', 'se', 'n', 's', 'e', 'w'] } : null; }
   const l = active();
-  if (tool === 'move' && l?.visible) return { box: xform || { x: l.x, y: l.y, w: l.canvas.width, h: l.canvas.height }, handles: ['nw', 'ne', 'sw', 'se'] };
+  if (tool === 'move' && l?.visible && !l.fx && opts.layerBox && !boxAway) return { box: xform || { x: l.x, y: l.y, w: l.canvas.width, h: l.canvas.height }, handles: drag?.lift || drag?.move && !drag.h ? [] : ['nw', 'ne', 'sw', 'se', 'turn'] };
   return null;
 }
-const handlePos = (b, h) => ({ x: h.includes('w') ? b.x : h.includes('e') ? b.x + b.w : b.x + b.w / 2, y: h.includes('n') ? b.y : h.includes('s') ? b.y + b.h : b.y + b.h / 2 });
+let boxAway = false; // the layer box was dismissed (Esc, Deselect, or a click away from the layer) and stays hidden until a layer is picked again
+const showBox = on => { if (boxAway === on) { boxAway = !on; if (doc) refreshOver(); } };
+/** Where a handle is, in the picture. A box that's being turned carries its handles with it. */
+function handlePos(b, h) {
+  let x = h.includes('w') ? b.x : h.includes('e') ? b.x + b.w : b.x + b.w / 2, y = h.includes('n') ? b.y : h.includes('s') ? b.y + b.h : b.y + b.h / 2;
+  if (h === 'turn') { // above the box if there's room on screen, or else below or inside it
+    const gap = 26 / view.zoom, top = view.y + b.y * view.zoom, end = top + b.h * view.zoom; x = b.x + b.w / 2; y = b.a || top > 40 ? b.y - gap : end < view.h - 40 ? b.y + b.h + gap : b.y + gap;
+  }
+  if (!b.a) return { x, y };
+  const mx = b.x + b.w / 2, my = b.y + b.h / 2, c = Math.cos(b.a), s = Math.sin(b.a); return { x: mx + (x - mx) * c - (y - my) * s, y: my + (x - mx) * s + (y - my) * c };
+}
 function drawOver() {
   const g = cx(overC), k = view.dpr; g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, overC.width, overC.height); if (showOriginal) return;
   if (doc.sel && !drag?.adjust && !(tool === 'crop' && crop?.angle)) {
@@ -86,7 +106,8 @@ function drawOver() {
   const sx = x => view.x + x * view.zoom, sy = y => view.y + y * view.zoom;
   if (drag?.shape) {
     const path = new Path2D(), { a, b, pts } = drag;
-    if (drag.shape === 'rect') path.rect(sx(Math.min(a.x, b.x)), sy(Math.min(a.y, b.y)), Math.abs(b.x - a.x) * view.zoom, Math.abs(b.y - a.y) * view.zoom);
+    if (drag.fold) { drag.pts.concat(drag.b).forEach((p, i) => path[i ? 'lineTo' : 'moveTo'](sx(p.x), sy(p.y))); path.rect(sx(a.x) - 3.5, sy(a.y) - 3.5, 7, 7); }
+    else if (drag.shape === 'rect') path.rect(sx(Math.min(a.x, b.x)), sy(Math.min(a.y, b.y)), Math.abs(b.x - a.x) * view.zoom, Math.abs(b.y - a.y) * view.zoom);
     else if (drag.shape === 'ellipse') path.ellipse(sx((a.x + b.x) / 2), sy((a.y + b.y) / 2), Math.abs(b.x - a.x) / 2 * view.zoom, Math.abs(b.y - a.y) / 2 * view.zoom, 0, 0, 7);
     else pts.forEach((p, i) => path[i ? 'lineTo' : 'moveTo'](sx(p.x), sy(p.y)));
     g.lineWidth = 1; g.strokeStyle = '#000'; g.stroke(path); g.setLineDash([4, 4]); g.strokeStyle = '#fff'; g.stroke(path); g.setLineDash([]);
@@ -99,9 +120,14 @@ function drawOver() {
       g.strokeStyle = 'rgba(255,255,255,.45)'; g.lineWidth = 1; g.beginPath();
       for (const t of [1 / 3, 2 / 3]) { g.moveTo(x + w * t, y); g.lineTo(x + w * t, y + h); g.moveTo(x, y + h * t); g.lineTo(x + w, y + h * t); } g.stroke();
     }
-    if (tool !== 'shape') { g.strokeStyle = 'rgba(0,0,0,.6)'; g.lineWidth = 3; g.strokeRect(x, y, w, h); g.strokeStyle = '#fff'; g.lineWidth = 1; g.strokeRect(x, y, w, h); }
-    for (const n of hb.handles) { const p = handlePos(b, n); g.fillStyle = '#fff'; g.strokeStyle = '#222'; g.beginPath(); g.rect(sx(p.x) - 5, sy(p.y) - 5, 10, 10); g.fill(); g.stroke(); }
+    if (tool !== 'shape') {
+      const path = new Path2D(); ['nw', 'ne', 'se', 'sw'].forEach((n, i) => { const p = handlePos(b, n); path[i ? 'lineTo' : 'moveTo'](sx(p.x), sy(p.y)); }); path.closePath();
+      if (hb.handles.includes('turn')) { const t = handlePos(b, 'turn'), n = ['n', 's'].map(q => handlePos(b, q)).sort((p, q) => Math.hypot(p.x - t.x, p.y - t.y) - Math.hypot(q.x - t.x, q.y - t.y))[0]; path.moveTo(sx(n.x), sy(n.y)); path.lineTo(sx(t.x), sy(t.y)); }
+      g.strokeStyle = 'rgba(0,0,0,.6)'; g.lineWidth = 3; g.stroke(path); g.strokeStyle = '#fff'; g.lineWidth = 1; g.stroke(path);
+    }
+    for (const n of hb.handles) { const p = handlePos(b, n); g.fillStyle = '#fff'; g.strokeStyle = '#222'; g.beginPath(); if (n === 'turn') g.arc(sx(p.x), sy(p.y), 6, 0, 7); else g.rect(sx(p.x) - 5, sy(p.y) - 5, 10, 10); g.fill(); g.stroke(); }
   }
+  if (drag?.snaps?.length) { g.strokeStyle = '#ff3ea5'; g.lineWidth = 1; g.beginPath(); for (const [axis, at] of drag.snaps) { if (axis === 'x') { g.moveTo(sx(at), sy(0)); g.lineTo(sx(at), sy(doc.h)); } else { g.moveTo(sx(0), sy(at)); g.lineTo(sx(doc.w), sy(at)); } } g.stroke(); }
   drawRadials(g);
   if (pointer && pickingSource() && !panning()) { // just a crosshair while choosing the source
     const { x, y } = pointer;
@@ -130,6 +156,8 @@ function layoutView() {
   for (const c of [viewC, overC]) { c.width = Math.round(r.width * view.dpr); c.height = Math.round(r.height * view.dpr); }
   if (doc) { view.x += (view.w - old.w) / 2; view.y += (view.h - old.h) / 2; refreshView(); }
 }
+/** Stay sharp when the window moves to a screen with a different pixel density. */
+(function watchDensity() { matchMedia(`(resolution:${devicePixelRatio}dppx)`).addEventListener('change', () => { layoutView(); watchDensity(); }, { once: true }); })();
 function zoomTo(z, ax = view.w / 2, ay = view.h / 2) {
   if (!doc) return; z = Math.min(32, Math.max(0.02, z));
   view.x = ax - (ax - view.x) * z / view.zoom; view.y = ay - (ay - view.y) * z / view.zoom; view.zoom = z;

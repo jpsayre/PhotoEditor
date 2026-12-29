@@ -11,8 +11,8 @@
 <header>
   <button data-do="open">Open…</button>
   <button data-do="new" class="needs" title="Close this picture and start with another photo or a blank canvas">New…</button>
-  <button data-do="project" class="needs" title="Save this project so you can keep editing it later">Save project</button>
-  <button data-do="projectcopy" class="needs" title="Save a separate copy and keep working on this one" hidden>Save a copy…</button>
+  <button data-do="project" class="needs" title="Save this project so you can keep editing it later (⌘S)">Save project</button>
+  <button data-do="projectcopy" class="needs" title="Save a separate copy and keep working on this one (⇧⌘S)" hidden>Save a copy…</button>
   <i class="sep"></i>
   <button data-do="undo" class="icon needs" data-icon="undo" aria-label="Undo" title="Undo (⌘Z)"></button>
   <button data-do="redo" class="icon needs" data-icon="redo" aria-label="Redo" title="Redo (⇧⌘Z)"></button>
@@ -22,8 +22,10 @@
   <button data-do="rotr" class="icon needs" data-icon="rotr" aria-label="Rotate right" title="Rotate right"></button>
   <button data-do="fliph" class="icon needs" data-icon="fliph" aria-label="Flip horizontally" title="Flip horizontally"></button>
   <button data-do="flipv" class="icon needs" data-icon="flipv" aria-label="Flip vertically" title="Flip vertically"></button>
+  <button data-do="more" class="icon needs" data-icon="more" aria-label="More" aria-haspopup="menu" title="Canvas size, merging, undo history and shortcuts"></button>
   <span id="info"></span>
-  <button data-do="export" class="primary needs" title="Export (⌘S)">Export…</button>
+  <button data-do="print" class="needs" title="Print (⌘P)">Print…</button>
+  <button data-do="export" class="primary needs" title="Save a finished JPG, PNG or WebP (⌥⇧⌘S)">Export…</button>
 </header>
 <div id="options" role="toolbar" aria-label="Tool options"></div>
 <nav id="tools" role="toolbar" aria-label="Tools" aria-orientation="vertical"></nav>
@@ -31,46 +33,52 @@
   <canvas id="view"></canvas><canvas id="over"></canvas>
   <div id="start">
     <h1>Drop a photo here</h1>
-    <p>or paste one with ⌘V. JPG, PNG, WebP, GIF and AVIF all work.</p>
+    <p>or paste one with ⌘V. JPG, HEIC, PNG, WebP, GIF and AVIF all work.</p>
     <div><button data-do="open" class="primary">Choose a photo…</button><button data-do="blank">Blank canvas…</button></div>
     <p class="dim">Photos stay on this computer. Nothing is uploaded.</p>
+    <section id="recover" hidden></section>
   </div>
   <div id="selbar" role="toolbar" aria-label="Selection">
-    <button data-do="fill">Fill with color</button><button data-do="erase" title="Delete">Erase</button><button data-do="tolayer" title="⌘J">Copy to layer</button><button data-do="cropsel">Crop to it</button>
-    <i class="sep"></i><button data-do="invert">Invert</button><label>Edge <input id="edge" type="number" min="1" max="200" value="2"> px</label><button data-do="grow">Grow</button><button data-do="shrink">Shrink</button><button data-do="feather">Soften</button>
-    <i class="sep"></i><button data-do="savesel" title="Keep this selection in the project to use again">Save…</button><button data-do="deselect" title="Esc">Deselect</button>
+    <button data-do="fill">Fill with color</button><button data-do="erase" title="Delete">Erase</button><button data-do="tolayer" title="⌘J">Copy to layer</button><button data-do="mask" title="Hide everything on this layer except the selection">Mask</button><button data-do="cropsel">Crop to it</button>
+    <i class="sep"></i><button data-do="invert" title="⇧⌘I">Invert</button><label>Edge <input id="edge" type="number" min="1" max="200" value="2"> px</label><button data-do="grow">Grow</button><button data-do="shrink">Shrink</button><button data-do="feather">Soften</button>
+    <i class="sep"></i><button data-do="savesel" title="Keep this selection in the project to use again">Save…</button><button data-do="deselect" title="⌘D or Esc">Deselect</button>
   </div>
   <div id="zoombar"><button data-do="zoomout" class="icon" aria-label="Zoom out">−</button><button data-do="zoom100" id="zoom" title="Actual size">100%</button><button data-do="zoomin" class="icon" aria-label="Zoom in">+</button><button data-do="fit" title="⌘0">Fit</button><i class="sep"></i><button id="before" title="Hold to see the original (or hold the \ key)">Before</button></div>
   <div id="badge">Original</div>
+  <div id="masking" hidden>Viewing the mask: black hides, white shows <button data-do="endmask">Back to the picture</button></div>
   <div id="drop">Drop to add</div>
 </main>
 <aside>
   <section id="adjust">
     <h2>Adjust <span id="adjname"></span><button data-do="resetadj" class="link">Reset all</button></h2>
     <div id="scope"></div>
-    <div id="histwrap"><canvas id="hist" width="512" height="180"></canvas><div id="levels"></div></div>
-    <div class="row lv"><button data-do="auto">Auto levels</button><button data-do="resetlevels" class="icon reset" data-icon="rotl" aria-label="Reset levels" title="Reset levels"></button></div>
+    <div id="tonemode"></div>
+    <div id="histwrap"><canvas id="hist" width="512" height="180"></canvas><div id="levels"></div><canvas id="curve" width="528" height="400" tabindex="0" role="application" aria-label="Curve. Click to add a point, drag to bend, arrow keys to fine-tune, Delete to remove." title="Click to add a point and drag it. Drag a point off the graph to remove it."></canvas></div>
+    <div class="row lv"><button data-do="auto">Auto levels</button><button data-do="resetlevels" class="icon reset" data-icon="rotl" aria-label="Reset levels" title="Reset levels"></button><button data-do="resetcurve">Reset curves</button></div>
     <div id="sliders"></div>
   </section>
   <section id="layers">
-    <h2>Layers<button data-do="background" class="link" title="Put white behind the whole picture. Change its color with the Fill tool.">Add white background</button></h2>
-    <div class="row"><select id="blend" aria-label="Blend mode"></select><label>Opacity <input id="opacity" type="range" min="0" max="100"><output id="opval"></output></label></div>
+    <h2>Layers<button data-do="background" class="link" title="Put white behind the whole picture. Change its color with the paint bucket.">Add white background</button><button data-do="layermenu" class="icon" data-icon="more" aria-label="Layer menu" aria-haspopup="menu" title="More for this layer (or right-click it)"></button></h2>
+    <div class="row"><select id="blend" aria-label="Blend mode"></select><label>Opacity <input id="opacity" type="range" min="0" max="100"><input id="opval" type="number" min="0" max="100" aria-label="Opacity percent"></label></div>
     <ul id="list"></ul>
     <div class="row foot">
       <button data-do="addlayer" class="icon" data-icon="plus" aria-label="New empty layer" title="New empty layer"></button>
+      <button data-do="tone" class="icon" data-icon="tone" aria-label="New adjustment layer" title="New adjustment layer: sliders that change everything below it and can be edited, masked or removed at any time"></button>
       <button data-do="addimage" class="icon" data-icon="image" aria-label="Add image as layer" title="Add image as layer"></button>
-      <button data-do="duplicate" class="icon" data-icon="copy" aria-label="Duplicate layer" title="Duplicate layer"></button>
-      <button data-do="mask" class="icon" data-icon="mask" aria-label="Add or remove mask" title="Add mask (from the selection, if there is one) or remove it"></button>
-      <button data-do="merge" class="icon" data-icon="merge" aria-label="Merge down" title="Merge into the layer below"></button>
+      <button data-do="duplicate" class="icon" data-icon="copy" aria-label="Duplicate layer" title="Duplicate layer (⌘J)"></button>
+      <button data-do="mask" class="icon" data-icon="mask" aria-label="Mask" title="Mask"></button>
+      <button data-do="merge" class="icon" data-icon="merge" aria-label="Merge down" title="Merge into the layer below (⌘E)"></button>
       <button data-do="dellayer" class="icon" data-icon="trash" aria-label="Delete layer" title="Delete layer"></button>
     </div>
   </section>
 </aside>
-<div id="toast" role="status"></div>
+<div id="toast" role="status" popover="manual"></div>
+<div id="menu" role="menu" popover="manual"></div>
 <div id="warn" hidden></div>
 <input type="file" id="file" multiple hidden>
 <div id="saved" popover role="dialog" aria-label="Saved selections"></div>
 <dialog id="dlg"></dialog>
+<div id="paper" aria-hidden="true"></div>
 <script src="js/adjust.js"></script>
 <script src="js/doc.js"></script>
 <script src="js/view.js"></script>
@@ -81,7 +89,14 @@
 <script src="js/radial.js"></script>
 <script src="js/saved.js"></script>
 <script src="js/colors.js"></script>
+<script src="js/meta.js"></script>
+<script src="js/heic.js"></script>
+<script src="js/hdr.js"></script>
 <script src="js/io.js"></script>
+<script src="js/recover.js"></script>
+<script src="js/print.js"></script>
+<script src="js/menus.js"></script>
+<script src="js/curves.js"></script>
 <script src="js/ui.js"></script>
 </body>
 </html>

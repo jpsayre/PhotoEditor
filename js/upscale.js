@@ -42,7 +42,7 @@ class Enlarger {
     this.cv.addEventListener('webglcontextlost', () => { this.lost = true; });
   }
   pass({ p, u }, src, w, h, set) {
-    const gl = this.gl, out = mk(w, h), g = cx(out), T = 2048, tex = Adjuster.prototype.texture.call(this);
+    const gl = this.gl, out = mk(w, h), g = cx(out), T = 2048, tex = Adjuster.prototype.texture.call(this); matchSpace(gl);
     gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, src);
     gl.useProgram(p); set(gl, u); gl.uniform2f(u('uDst'), w, h);
     for (let y = 0; y < h; y += T) for (let x = 0; x < w; x += T) {
