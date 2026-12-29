@@ -105,7 +105,7 @@ function colorOpts() {
 }
 
 /* ---------- adjustments ---------- */
-const SLIDERS = [['exposure', 'Exposure'], ['contrast', 'Contrast'], ['highlights', 'Highlights'], ['shadows', 'Shadows'], null, ['saturation', 'Saturation'], ['vibrance', 'Vibrance'], ['hue', 'Hue', -180, 180], ['temperature', 'Temperature'], ['tint', 'Tint'], 'neutral', null, 'ranges', ['mixH', 'Hue'], ['mixS', 'Saturation'], ['mixL', 'Brightness'], null, ['sharpness', 'Sharpness'], ['blur', 'Blur', 0], null, 'filters', ['sepia', 'Sepia', 0], ['grain', 'Grain', 0], ['vignette', 'Vignette'], ['fade', 'Fade', 0]];
+const SLIDERS = [['brightness', 'Brightness'], ['exposure', 'Exposure'], ['contrast', 'Contrast'], ['highlights', 'Highlights'], ['shadows', 'Shadows'], null, ['saturation', 'Saturation'], ['vibrance', 'Vibrance'], ['hue', 'Hue', -180, 180], ['temperature', 'Temperature'], ['tint', 'Tint'], 'neutral', null, 'ranges', ['mixH', 'Hue'], ['mixS', 'Saturation'], ['mixL', 'Brightness'], null, ['sharpness', 'Sharpness'], ['blur', 'Blur', 0], null, 'filters', ['sepia', 'Sepia', 0], ['grain', 'Grain', 0], ['vignette', 'Vignette'], ['fade', 'Fade', 0]];
 const FILTERS = { 'B&W': { saturation: -1, contrast: .12 }, Sepia: { sepia: .85 }, Vintage: { sepia: .3, fade: .45, grain: .3, vignette: .35, temperature: .12 }, Film: { contrast: .12, grain: .35, fade: .18, saturation: -.12 }, Warm: { temperature: .25, saturation: .08 }, Cool: { temperature: -.25 }, Punchy: { contrast: .22, saturation: .28, sharpness: .2 } };
 const sliderUI = {}; let adjBefore = null, range = 0;
 const adjKey = k => (/^mix[HSL]$/.test(k) ? k + range : k); // the per-color sliders act on the chosen swatch

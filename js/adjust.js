@@ -4,7 +4,7 @@
 // Color ranges for the per-color sliders: [name, hue in degrees, swatch]
 const COLOR_RANGES = [['Reds', 0, '#e5484d'], ['Oranges', 30, '#f08c2e'], ['Yellows', 60, '#ecd444'], ['Greens', 120, '#4cae4f'], ['Aquas', 180, '#3fc1c4'], ['Blues', 240, '#4666e5'], ['Purples', 275, '#8e4ec6'], ['Magentas', 315, '#d6409f']];
 const ADJ_DEFAULT = Object.freeze({
-  exposure: 0, contrast: 0, highlights: 0, shadows: 0,
+  brightness: 0, exposure: 0, contrast: 0, highlights: 0, shadows: 0,
   saturation: 0, vibrance: 0, hue: 0, temperature: 0, tint: 0, sepia: 0,
   sharpness: 0, blur: 0, grain: 0, vignette: 0, fade: 0,
   black: 0, mid: 0.5, white: 1, // levels: black point, midpoint (fraction between), white point
@@ -28,7 +28,7 @@ void main(){
 const MAIN = `#version 300 es
 precision highp float; precision highp int;
 uniform sampler2D uTex; uniform vec2 uSize, uOff; uniform float uTileH;
-uniform float exposure, contrast, highlights, shadows, saturation, temperature, tint, sepia, sharpness, grain, vignette, fade, black, mid, white;
+uniform float brightness, exposure, contrast, highlights, shadows, saturation, temperature, tint, sepia, sharpness, grain, vignette, fade, black, mid, white;
 uniform bool uMix; uniform float hue, vibrance, mixH[8], mixS[8], mixL[8];
 const float CENTER[9] = float[9](0., 30., 60., 120., 180., 240., 275., 315., 360.);
 out vec4 o;
@@ -54,6 +54,7 @@ void main(){
   n += highlights<0. ? highlights*.3*hw : highlights*.8*hw*(1.-l);
   n += (shadows>0. ? 1.2 : .8)*shadows*l*sw;
   c *= n/max(l,.0001);
+  if(brightness!=0.) c = pow(c, vec3(exp2(-1.2*brightness))); // bends the midtones; black stays black and white stays white
   c = (c-.5)*(contrast>0. ? 1.+contrast*1.5 : 1.+contrast*.8)+.5;
   if(uMix){
     c = clamp(c,0.,1.);
